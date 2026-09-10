@@ -1,0 +1,29 @@
+# pDrop full Conda-compatible environment definition.
+#
+# Use this file with Conda, Miniconda, Miniforge, Mamba, Micromamba, or IDEs
+# that support Conda environment YAML files. Plain pip/venv, Poetry, Pipenv,
+# and similar non-Conda environment managers do not install this YAML directly.
+# See pip-requirements.txt in this folder for a pip/venv-friendly alternative.
+#
+# This file installs the complete development/runtime stack in one environment,
+# including Python, Tk, yt-dlp, yt-dlp-ejs, FFmpeg/ffprobe, Deno, and PyInstaller.
+# You may also install these dependencies manually one by one if you prefer.
+#
+# Example:
+#   conda env create -f requirements/conda-requirements.yml
+#   conda activate pdrop
+#   python pDrop.py
+
+name: pdrop
+channels:
+  - conda-forge
+  - nodefaults
+
+dependencies:
+  - python=3.12
+  - tk
+  - yt-dlp=2026.8.19
+  - yt-dlp-ejs=0.8.0
+  - ffmpeg
+  - deno>=2
+  - pyinstaller>=6.11,<7
