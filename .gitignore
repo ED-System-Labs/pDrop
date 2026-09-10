@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+.spyproject/
+.idea/
+.vscode/
+build/
+dist/
+release/
+*.spec
+*.log
+Thumbs.db
+.DS_Store
