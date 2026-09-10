@@ -39,7 +39,7 @@ jobs:
         with:
           miniforge-version: latest
           activate-environment: pdrop
-          environment-file: environment.yml
+          environment-file: requirements/conda-requirements.yml
           channel-priority: strict
 
       - name: Validate app version and requested tag
