@@ -64,17 +64,18 @@ jobs:
           python -m unittest discover -s tests -v
           if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 
-      - name: Build and check portable app
+      - name: Build and check single-file app
         run: |
           python build_windows.py
           if ($LASTEXITCODE -ne 0) { throw 'Build or packaged-app check failed.' }
 
-      - name: Upload portable app
+      - name: Upload pDrop
         uses: actions/upload-artifact@v7
         with:
-          name: pDrop-${{ steps.version.outputs.version }}-windows-x64
-          path: release/*
+          name: pDrop-${{ steps.version.outputs.version }}
+          path: release/pDrop.exe
           if-no-files-found: error
+          compression-level: 9
           retention-days: 30
 
   draft-release:
@@ -86,11 +87,18 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Download tested build
+      - name: Download tested executable
         uses: actions/download-artifact@v8
         with:
-          name: pDrop-${{ needs.build.outputs.version }}-windows-x64
+          name: pDrop-${{ needs.build.outputs.version }}
           path: release
+
+      - name: Create release ZIP
+        env:
+          APP_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd release
+          zip -9 "pDrop-$APP_VERSION.zip" pDrop.exe
 
       - name: Create a new draft release
         env:
@@ -103,5 +111,5 @@ jobs:
             echo 'A release already exists for this tag; it will not be changed.' >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" release/* --verify-tag --draft \
+          gh release create "$RELEASE_TAG" "release/pDrop-$APP_VERSION.zip" --verify-tag --draft \
             --title "pDrop $APP_VERSION" --generate-notes
