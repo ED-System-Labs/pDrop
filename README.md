@@ -34,23 +34,50 @@ Support depends on yt-dlp and the source site. This first version does not offer
 
 ## Run from source
 
-`environment.yml` is the single canonical dependency file for pDrop. It includes Python, Tk, yt-dlp, yt-dlp-ejs, FFmpeg, Deno, and PyInstaller in one place.
+Source dependency files are kept together in the `requirements/` folder. Choose the file that matches the environment manager you use.
 
-From the project directory in Conda PowerShell:
+### Conda, Miniconda, Miniforge, Mamba, Micromamba, and compatible IDEs
+
+Use `requirements/conda-requirements.yml`. YAML files support comments, so the file also explains what it installs and which tools can use it.
+
+It installs the complete pDrop source/build environment in one step, including Python, Tk, yt-dlp, yt-dlp-ejs, FFmpeg/ffprobe, Deno, and PyInstaller.
+
+From the project directory:
 
 ```powershell
-conda env create -f environment.yml
+conda env create -f requirements/conda-requirements.yml
 conda activate pdrop
-python app.py
+python pDrop.py
 ```
 
-To apply a changed environment file:
+To apply later dependency changes:
 
 ```powershell
-conda env update -n pdrop -f environment.yml
+conda env update -n pdrop -f requirements/conda-requirements.yml
 ```
 
-Other IDEs and terminals may use equivalent installations for the same dependencies, but pDrop keeps one project dependency list rather than maintaining a second incomplete Python-only requirements file.
+The same YAML is also suitable for environment managers and IDEs that explicitly support Conda environment YAML files. Plain pip/venv, Poetry, Pipenv, and similar non-Conda tools do **not** directly install a Conda YAML file.
+
+### pip, venv, and other pip-compatible environments
+
+Use `requirements/pip-requirements.txt` for the Python dependencies:
+
+```powershell
+python -m pip install -r requirements/pip-requirements.txt
+python pDrop.py
+```
+
+The pip requirements file installs the Python packages together, but pip does not provide the complete external runtime stack. A source installation using this route must also have:
+
+- Tk / tkinter support for the Python installation
+- FFmpeg, including `ffprobe`
+- Deno 2 or newer
+
+Those external tools can be installed with the operating system's package manager or directly from their upstream projects.
+
+Both requirements files are conveniences, not restrictions. Users may install every dependency manually one by one instead and then run `python pDrop.py`.
+
+Users downloading the normal Windows `pDrop.exe` release do not need either requirements file or any separate Python/environment setup.
 
 Preferences are stored outside the project: `%APPDATA%\pDrop\settings.json` on Windows, `~/Library/Application Support/pDrop/settings.json` on macOS, and `$XDG_CONFIG_HOME/pDrop/settings.json` (or `~/.config/pDrop/settings.json`) on Linux. Links and download history are not persisted by pDrop.
 
@@ -63,7 +90,7 @@ The workflow is `.github/workflows/build.yml`. Its only trigger is `workflow_dis
 3. Leave **draft_release** unchecked for a test build.
 4. After it succeeds, download the artifact named `pDrop-<version>`. GitHub downloads it as one ZIP containing only `pDrop.exe`.
 
-The workflow installs dependencies through conda-forge, runs tests, creates a single-file Windows app with PyInstaller, and checks that the packaged EXE works with Conda removed from PATH. The smoke-test report is temporary CI data and is not included with the downloadable app.
+The workflow creates its build environment from `requirements/conda-requirements.yml`, runs tests, creates a single-file Windows app with PyInstaller, and checks that the packaged EXE works with Conda removed from PATH. The smoke-test report is temporary CI data and is not included with the downloadable app.
 
 For a release:
 
@@ -86,17 +113,18 @@ python build_windows.py
 
 The tests cover invalid/multiple links, queue failure isolation, stop behavior, playlist opt-in, settings, GUI status updates, and local-media integration. GUI tests skip on systems without a graphical display.
 
-The build outputs `dist/pDrop.exe` and copies the validated executable to `release/pDrop.exe` for GitHub Actions. Website changes can require a newer yt-dlp release: update the yt-dlp/EJS pins together in `environment.yml`, test, bump `version.py`, and rebuild.
+The build outputs `dist/pDrop.exe` and copies the validated executable to `release/pDrop.exe` for GitHub Actions. Website changes can require a newer yt-dlp release: update the yt-dlp/EJS pins together in the appropriate requirements files, test, bump `version.py`, and rebuild.
 
 ## Project files
 
 | File | Purpose |
 |---|---|
-| `app.py` | Tkinter GUI and background-worker event handling |
+| `pDrop.py` | Tkinter GUI, desktop entry point, and background-worker event handling |
 | `downloader.py` | Reusable download queue, independent of the GUI |
 | `settings.py` | Persistent destination/mode preferences |
 | `version.py` | App/build version |
-| `environment.yml` | Single dependency/environment definition |
+| `requirements/conda-requirements.yml` | Full Conda-compatible source/build environment |
+| `requirements/pip-requirements.txt` | Python dependencies for pip/venv-style environments |
 | `build_windows.py` | Single-file Windows packaging and bundled dependency checks |
 | `.github/workflows/build.yml` | Manual build and optional draft release |
 | `tests/` | Queue, settings, GUI, and local-media integration checks |
