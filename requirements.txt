@@ -1,0 +1,3 @@
+# Alternative Python-only installation. Prefer environment.yml with Conda.
+# FFmpeg/ffprobe, Deno and Tk must be installed separately with this option.
+yt-dlp[default]==2026.8.19

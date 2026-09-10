@@ -1,0 +1,107 @@
+name: Build Windows app
+
+# Intentionally manual only: pushes, pull requests and tags never trigger builds.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing version tag (e.g. 0.1.0); blank builds the selected branch commit'
+        required: false
+        type: string
+      draft_release:
+        description: 'Create a new draft GitHub Release (requires an existing matching tag)'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Check out selected code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up the Conda build environment
+        uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          activate-environment: pdrop
+          environment-file: environment.yml
+          channel-priority: strict
+
+      - name: Validate app version and requested tag
+        id: version
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
+        run: |
+          $version = python -c "from version import __version__; print(__version__)"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read app version.' }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a major.minor.patch app version.' }
+          if ($env:RELEASE_TAG -and $env:RELEASE_TAG -cne $version -and $env:RELEASE_TAG -cne "v$version") {
+            throw 'The tag must match version.py (with an optional v prefix).'
+          }
+          if ($env:DRAFT_RELEASE -eq 'true' -and -not $env:RELEASE_TAG) {
+            throw 'A draft release requires an existing version tag.'
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Test download behavior
+        run: |
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
+
+      - name: Build and check portable app
+        run: |
+          python build_windows.py
+          if ($LASTEXITCODE -ne 0) { throw 'Build or packaged-app check failed.' }
+
+      - name: Upload portable app
+        uses: actions/upload-artifact@v7
+        with:
+          name: pDrop-${{ steps.version.outputs.version }}-windows-x64
+          path: release/*
+          if-no-files-found: error
+          retention-days: 30
+
+  draft-release:
+    if: ${{ inputs.draft_release }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download tested build
+        uses: actions/download-artifact@v8
+        with:
+          name: pDrop-${{ needs.build.outputs.version }}-windows-x64
+          path: release
+
+      - name: Create a new draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          APP_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'A release already exists for this tag; it will not be changed.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" release/* --verify-tag --draft \
+            --title "pDrop $APP_VERSION" --generate-notes
