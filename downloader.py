@@ -53,7 +53,6 @@ def parse_links(text: str) -> list[str]:
             parsed = urlsplit(link)
             valid = (parsed.scheme in {"http", "https"} and parsed.hostname
                      and not any(c.isspace() for c in link))
-            # Accessing port also detects malformed ports and IPv6 addresses.
             parsed.port
         except ValueError:
             valid = False
@@ -79,18 +78,21 @@ def find_tool(name: str) -> str | None:
 
 def check_dependencies() -> None:
     if importlib.util.find_spec("yt_dlp") is None:
-        raise RuntimeError("yt-dlp is missing. Install the project's environment.yml first.")
+        raise RuntimeError(
+            "yt-dlp is missing. Install the dependencies from the requirements folder first."
+        )
     missing = [name for name in ("ffmpeg", "ffprobe") if not find_tool(name)]
     if missing:
-        raise RuntimeError("Missing " + ", ".join(missing)
-                           + ". Install FFmpeg or use the complete pDrop release folder.")
+        raise RuntimeError(
+            "Missing " + ", ".join(missing)
+            + ". Install the external tools manually or use the complete pDrop release."
+        )
 
 
 def prepare_destination(destination: Path) -> Path:
     from tempfile import TemporaryFile
     destination = destination.expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
-    # Test actual write permission, including protected/readonly Windows folders.
     with TemporaryFile(dir=destination):
         pass
     return destination
@@ -98,8 +100,6 @@ def prepare_destination(destination: Path) -> Path:
 
 def make_ydl_options(options: DownloadOptions, progress: Callable,
                      postprocess: Callable, logger: object) -> dict:
-    # FFmpeg may remove its source after extraction. Separate mode filenames
-    # prevent converting an existing video download in place and deleting it.
     suffix = {"video": "", "mp3": " - MP3", "audio": " - audio"}[options.mode]
     parameters = {
         "paths": {"home": str(options.destination)},
@@ -147,7 +147,6 @@ def _youtube_dl(parameters: dict, allow_playlist: bool):
 
     class PlaylistAwareYDL(YoutubeDL):
         def process_ie_result(self, ie_result, download=True, extra_info=None):
-            # noplaylist alone does not reject URLs pointing ONLY at a playlist.
             if not allow_playlist and ie_result.get("_type") in {"playlist", "multi_video"}:
                 raise DownloadError("This link is a playlist. Enable 'Download full playlists' to continue.")
             return super().process_ie_result(ie_result, download, extra_info)
@@ -156,11 +155,7 @@ def _youtube_dl(parameters: dict, allow_playlist: bool):
 
 
 class DownloadQueue:
-    """Sequential URLs; callbacks execute on the caller's background thread.
-
-    A stop request finishes the current URL (including its playlist), then skips
-    the rest. This avoids interrupting a file write or FFmpeg conversion.
-    """
+    """Sequential URLs; callbacks execute on the caller's background thread."""
 
     def __init__(self, options: DownloadOptions,
                  emit: Callable[[DownloadEvent], None], stop: Event | None = None,
