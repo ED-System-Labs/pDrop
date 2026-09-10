@@ -58,20 +58,29 @@ def main():
             raise SystemExit(f"{name} must come from the active Conda environment, not {path}.")
         executables[name] = path
 
-    run(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir", "--windowed",
-        "--name", "pDrop", "--collect-all", "yt_dlp", "--collect-all", "yt_dlp_ejs",
-        "--copy-metadata", "yt-dlp", "--copy-metadata", "yt-dlp-ejs", "app.py")
+    command = [
+        sys.executable, "-m", "PyInstaller",
+        "--noconfirm", "--clean", "--onedir", "--windowed",
+        "--name", "pDrop",
+        "--collect-submodules", "yt_dlp",
+        "--collect-data", "yt_dlp",
+        "--collect-submodules", "yt_dlp_ejs",
+        "--collect-data", "yt_dlp_ejs",
+        "--copy-metadata", "yt-dlp",
+        "--copy-metadata", "yt-dlp-ejs",
+    ]
+
+    # Let PyInstaller analyze the tools' required DLL dependencies.
+    # Place the tools together in the bundle's internal directory.
+    for path in executables.values():
+        command.extend(["--add-binary", f"{path}:."])
+
+    command.append("app.py")
+    run(*command)
+
     bundle = ROOT / "dist" / "pDrop"
-    tools = bundle / "_internal" / "tools"
-    tools.mkdir(parents=True, exist_ok=True)
-    for name, path in executables.items():
-        shutil.copy2(path, tools / f"{name}.exe")
-    # Keep FFmpeg's dynamic libraries beside its EXE. Copying only ffmpeg.exe
-    # from Conda produces a release that fails on PCs without that environment.
-    for folder in sorted({path.parent for path in executables.values()} | {Path(sys.prefix)}):
-        for library in folder.glob("*.dll"):
-            shutil.copy2(library, tools / library.name)
-    for filename in ("LICENSE", "README.md", "THIRD_PARTY_NOTICES.md"):
+
+    for filename in ("LICENSE", "README.md", "requirements.txt"):
         shutil.copy2(ROOT / filename, bundle / filename)
     collect_notices(bundle)
 
