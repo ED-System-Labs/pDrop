@@ -5,13 +5,13 @@ import tkinter as tk
 import unittest
 from unittest.mock import patch
 
-from app import App
+from pDrop import App
 from downloader import DownloadEvent
 
 
 class GuiTests(unittest.TestCase):
     def setUp(self):
-        self.preferences = patch("app.load_settings", return_value={})
+        self.preferences = patch("pDrop.load_settings", return_value={})
         self.preferences.start()
         self.addCleanup(self.preferences.stop)
         try:
