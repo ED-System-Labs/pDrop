@@ -55,7 +55,7 @@ def main():
     for name in ("ffmpeg", "ffprobe", "deno"):
         location = shutil.which(name)
         if not location:
-            raise SystemExit(f"Missing {name}. Install environment.yml first.")
+            raise SystemExit(f"Missing {name}. Install requirements/conda-requirements.yml first.")
         path = Path(location).resolve()
         if not path.is_relative_to(Path(sys.prefix).resolve()):
             raise SystemExit(f"{name} must come from the active Conda environment, not {path}.")
@@ -87,15 +87,13 @@ def main():
     for path in executables.values():
         command.extend(["--add-binary", f"{path}:."])
 
-    command.append("app.py")
+    command.append("pDrop.py")
     run(*command)
 
     executable = ROOT / "dist" / "pDrop.exe"
     if not executable.is_file():
         raise RuntimeError("PyInstaller did not create dist/pDrop.exe.")
 
-    # The EXE must work with no Conda tools on PATH. The self-test report is
-    # temporary build data and is deliberately not included in the release.
     clean_env = dict(os.environ)
     clean_env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
     clean_env.pop("PYTHONPATH", None)
