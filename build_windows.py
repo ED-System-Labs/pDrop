@@ -45,6 +45,29 @@ def collect_notices(destination: Path):
     return notice_dir
 
 
+def write_version_resource(path: Path) -> None:
+    """Create Windows file metadata for the generated executable."""
+    numbers = [int(part) for part in __version__.split(".")]
+    while len(numbers) < 4:
+        numbers.append(0)
+    version_tuple = tuple(numbers[:4])
+    dotted = ".".join(str(number) for number in version_tuple)
+    path.write_text(
+        f"""VSVersionInfo(\n"
+        f"  ffi=FixedFileInfo(filevers={version_tuple}, prodvers={version_tuple}, mask=0x3f, flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),\n"
+        f"  kids=[StringFileInfo([StringTable('040904B0', [\n"
+        f"    StringStruct('CompanyName', 'ED-System-Labs'),\n"
+        f"    StringStruct('FileDescription', 'pDrop video and audio downloader'),\n"
+        f"    StringStruct('FileVersion', '{dotted}'),\n"
+        f"    StringStruct('InternalName', 'pDrop'),\n"
+        f"    StringStruct('OriginalFilename', 'pDrop.exe'),\n"
+        f"    StringStruct('ProductName', 'pDrop'),\n"
+        f"    StringStruct('ProductVersion', '{__version__}'),\n"
+        f"  ])])], VarFileInfo([VarStruct('Translation', [1033, 1200])])])\n""",
+        encoding="utf-8",
+    )
+
+
 def main():
     if sys.platform != "win32":
         raise SystemExit("Windows executables must be built on Windows (or use the manual GitHub workflow).")
@@ -65,11 +88,14 @@ def main():
     shutil.rmtree(metadata, ignore_errors=True)
     metadata.mkdir(parents=True)
     notices = collect_notices(metadata)
+    version_resource = metadata / "windows-version.txt"
+    write_version_resource(version_resource)
 
     command = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onefile", "--windowed",
         "--name", "pDrop",
+        "--version-file", str(version_resource),
         "--collect-submodules", "yt_dlp",
         "--collect-data", "yt_dlp",
         "--collect-submodules", "yt_dlp_ejs",
