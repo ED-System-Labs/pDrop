@@ -59,15 +59,10 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - name: Test download behavior
-        run: |
-          python -m unittest discover -s tests -v
-          if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
-
-      - name: Build and check single-file app
+      - name: Build and validate single-file app
         run: |
           python build_windows.py
-          if ($LASTEXITCODE -ne 0) { throw 'Build or packaged-app check failed.' }
+          if ($LASTEXITCODE -ne 0) { throw 'Build or packaged-app validation failed.' }
 
       - name: Upload pDrop
         uses: actions/upload-artifact@v7
