@@ -1,4 +1,4 @@
-"""Build and smoke-test the single-file Windows pDrop executable."""
+"""Build and smoke-test the lightweight single-file Windows pDrop executable."""
 
 import json
 import os
@@ -7,42 +7,21 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from urllib.request import Request, urlopen
+import zipfile
 
 from version import __version__
 
-
 ROOT = Path(__file__).resolve().parent
+QUICKJS_VERSION = "2026-06-04"
+QUICKJS_URL = (
+    "https://bellard.org/quickjs/binary_releases/"
+    f"quickjs-win-x86_64-{QUICKJS_VERSION}.zip"
+)
 
 
 def run(*args, **kwargs):
     return subprocess.run(list(args), check=True, cwd=ROOT, **kwargs)
-
-
-def collect_notices(destination: Path):
-    """Collect dependency license/provenance data for embedding in the EXE."""
-    notice_dir = destination / "third-party"
-    notice_dir.mkdir(parents=True)
-    records = []
-    for meta in sorted((Path(sys.prefix) / "conda-meta").glob("*.json")):
-        record = json.loads(meta.read_text(encoding="utf-8"))
-        package_dir = Path(record.get("link", {}).get("source", ""))
-        info = package_dir / "info"
-        target = notice_dir / meta.stem
-        target.mkdir()
-        shutil.copy2(meta, target / "package.json")
-        for name in ("licenses", "recipe"):
-            source = info / name
-            if source.is_dir():
-                shutil.copytree(source, target / name)
-        about = info / "about.json"
-        if about.is_file():
-            shutil.copy2(about, target / "about.json")
-        records.append({key: record.get(key) for key in
-                        ("name", "version", "build", "license", "url", "sha256")})
-    if not records:
-        raise RuntimeError("Build inside the Conda environment so third-party notices can be collected.")
-    (notice_dir / "packages.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
-    return notice_dir
 
 
 def write_version_resource(path: Path) -> None:
@@ -52,62 +31,74 @@ def write_version_resource(path: Path) -> None:
         numbers.append(0)
     version_tuple = tuple(numbers[:4])
     dotted = ".".join(str(number) for number in version_tuple)
-    content = f"""VSVersionInfo(
-  ffi=FixedFileInfo(
-    filevers={version_tuple},
-    prodvers={version_tuple},
-    mask=0x3f,
-    flags=0x0,
-    OS=0x40004,
-    fileType=0x1,
-    subtype=0x0,
-    date=(0, 0)
-  ),
-  kids=[
-    StringFileInfo([
-      StringTable('040904B0', [
-        StringStruct('CompanyName', 'ED-System-Labs'),
-        StringStruct('FileDescription', 'pDrop video and audio downloader'),
-        StringStruct('FileVersion', '{dotted}'),
-        StringStruct('InternalName', 'pDrop'),
-        StringStruct('OriginalFilename', 'pDrop.exe'),
-        StringStruct('ProductName', 'pDrop'),
-        StringStruct('ProductVersion', '{__version__}')
-      ])
-    ]),
-    VarFileInfo([VarStruct('Translation', [1033, 1200])])
-  ]
+    path.write_text(f"""VSVersionInfo(
+  ffi=FixedFileInfo(filevers={version_tuple}, prodvers={version_tuple}, mask=0x3f,
+    flags=0x0, OS=0x40004, fileType=0x1, subtype=0x0, date=(0, 0)),
+  kids=[StringFileInfo([StringTable('040904B0', [
+    StringStruct('CompanyName', 'ED-System-Labs'),
+    StringStruct('FileDescription', 'pDrop video and audio downloader'),
+    StringStruct('FileVersion', '{dotted}'),
+    StringStruct('InternalName', 'pDrop'),
+    StringStruct('OriginalFilename', 'pDrop.exe'),
+    StringStruct('ProductName', 'pDrop'),
+    StringStruct('ProductVersion', '{__version__}')
+  ])]), VarFileInfo([VarStruct('Translation', [1033, 1200])])]
 )
-"""
-    path.write_text(content, encoding="utf-8")
+""", encoding="utf-8")
+
+
+def get_quickjs(destination: Path) -> Path:
+    """Fetch the pinned tiny QuickJS runtime used only by the packaged EXE."""
+    destination.mkdir(parents=True, exist_ok=True)
+    executable = destination / "qjs.exe"
+    if executable.is_file():
+        return executable
+
+    archive = destination / "quickjs.zip"
+    request = Request(QUICKJS_URL, headers={"User-Agent": "pDrop-build"})
+    with urlopen(request, timeout=60) as response, archive.open("wb") as output:
+        shutil.copyfileobj(response, output)
+    with zipfile.ZipFile(archive) as bundle:
+        member = next((name for name in bundle.namelist()
+                       if Path(name).name.lower() == "qjs.exe"), None)
+        if not member:
+            raise RuntimeError("QuickJS archive did not contain qjs.exe.")
+        with bundle.open(member) as source, executable.open("wb") as output:
+            shutil.copyfileobj(source, output)
+    archive.unlink(missing_ok=True)
+    run(str(executable), "-h", capture_output=True, text=True, timeout=30)
+    return executable
 
 
 def main():
     if sys.platform != "win32":
-        raise SystemExit("Windows executables must be built on Windows (or use the manual GitHub workflow).")
+        raise SystemExit("Windows executables must be built on Windows (or use GitHub Actions).")
     if not (Path(sys.prefix) / "conda-meta").is_dir():
         raise SystemExit("Activate the pdrop Conda environment before building.")
 
-    executables = {}
-    for name in ("ffmpeg", "ffprobe", "deno"):
+    tools = {}
+    for name in ("ffmpeg", "ffprobe"):
         location = shutil.which(name)
         if not location:
-            raise SystemExit(f"Missing {name}. Install requirements/conda-requirements.yml first.")
+            raise SystemExit(
+                f"Missing {name}. Install requirements/conda-requirements.yml first."
+            )
         path = Path(location).resolve()
         if not path.is_relative_to(Path(sys.prefix).resolve()):
             raise SystemExit(f"{name} must come from the active Conda environment, not {path}.")
-        executables[name] = path
+        tools[name] = path
 
     metadata = ROOT / "build" / "release-metadata"
     shutil.rmtree(metadata, ignore_errors=True)
     metadata.mkdir(parents=True)
-    notices = collect_notices(metadata)
     version_resource = metadata / "windows-version.txt"
     write_version_resource(version_resource)
+    tools["qjs"] = get_quickjs(ROOT / "build" / "vendor" / "quickjs")
 
     command = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onefile", "--windowed",
+        "--optimize", "2",
         "--name", "pDrop",
         "--version-file", str(version_resource),
         "--collect-submodules", "yt_dlp",
@@ -116,17 +107,15 @@ def main():
         "--collect-data", "yt_dlp_ejs",
         "--copy-metadata", "yt-dlp",
         "--copy-metadata", "yt-dlp-ejs",
+        "--exclude-module", "unittest",
+        "--exclude-module", "doctest",
+        "--exclude-module", "pydoc",
+        "--exclude-module", "tkinter.test",
         "--add-data", f"{ROOT / 'LICENSE'}:.",
         "--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.md'}:.",
-        "--add-data", f"{notices}:third-party",
     ]
-
-    # PyInstaller embeds these tools and their required DLLs inside pDrop.exe.
-    # At runtime --onefile extracts them to its private temporary directory,
-    # so users only download, move, and launch one visible executable.
-    for path in executables.values():
+    for path in tools.values():
         command.extend(["--add-binary", f"{path}:."])
-
     command.append("pDrop.py")
     run(*command)
 
@@ -145,14 +134,14 @@ def main():
         if not result.get("ok"):
             raise RuntimeError(f"Packaged app check failed: {result}")
 
-    commit = run("git", "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
-    print(f"Validated pDrop {__version__} from commit {commit}")
-
     release = ROOT / "release"
     shutil.rmtree(release, ignore_errors=True)
     release.mkdir()
     shutil.copy2(executable, release / "pDrop.exe")
-    print(f"Created {release / 'pDrop.exe'}")
+    size_mb = executable.stat().st_size / (1024 * 1024)
+    commit = run("git", "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
+    print(f"Validated pDrop {__version__} from {commit}")
+    print(f"Created {release / 'pDrop.exe'} ({size_mb:.1f} MiB)")
 
 
 if __name__ == "__main__":
