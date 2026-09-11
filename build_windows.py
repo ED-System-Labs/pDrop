@@ -66,7 +66,10 @@ def get_quickjs(destination: Path) -> Path:
         with bundle.open(member) as source, executable.open("wb") as output:
             shutil.copyfileobj(source, output)
     archive.unlink(missing_ok=True)
-    run(str(executable), "-h", capture_output=True, text=True, timeout=30)
+
+    # qjs -h prints help but can return exit status 1. Execute a harmless
+    # JavaScript expression instead so validation tests actual interpreter use.
+    run(str(executable), "-e", "1 + 1", capture_output=True, text=True, timeout=30)
     return executable
 
 
