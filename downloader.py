@@ -1,15 +1,14 @@
 """Reusable yt-dlp download queue. No GUI dependencies or shell commands."""
 
 from dataclasses import dataclass
-from pathlib import Path
-from threading import Event
-from typing import Callable
-from urllib.parse import urlsplit
 import importlib.util
+from pathlib import Path
 import shutil
 import sys
 import time
-
+from threading import Event
+from typing import Callable
+from urllib.parse import urlsplit
 
 MODES = {"video": "Video (best available)", "mp3": "Audio (MP3)",
          "audio": "Audio (original format)"}
@@ -53,7 +52,6 @@ def parse_links(text: str) -> list[str]:
             parsed = urlsplit(link)
             valid = (parsed.scheme in {"http", "https"} and parsed.hostname
                      and not any(c.isspace() for c in link))
-            # Accessing port also detects malformed ports and IPv6 addresses.
             parsed.port
         except ValueError:
             valid = False
@@ -67,7 +65,7 @@ def parse_links(text: str) -> list[str]:
 
 
 def find_tool(name: str) -> str | None:
-    """Prefer shipped executables; then use the active environment's PATH."""
+    """Prefer shipped executables, then use the active environment's PATH."""
     filename = name + (".exe" if sys.platform == "win32" else "")
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     for folder in (root / "tools", root):
@@ -79,18 +77,21 @@ def find_tool(name: str) -> str | None:
 
 def check_dependencies() -> None:
     if importlib.util.find_spec("yt_dlp") is None:
-        raise RuntimeError("yt-dlp is missing. Install the project's environment.yml first.")
+        raise RuntimeError(
+            "yt-dlp is missing. Install the dependencies from the requirements folder first."
+        )
     missing = [name for name in ("ffmpeg", "ffprobe") if not find_tool(name)]
     if missing:
-        raise RuntimeError("Missing " + ", ".join(missing)
-                           + ". Install FFmpeg or use the complete pDrop release folder.")
+        raise RuntimeError(
+            "Missing " + ", ".join(missing)
+            + ". Install the external tools manually or use the complete pDrop release."
+        )
 
 
 def prepare_destination(destination: Path) -> Path:
     from tempfile import TemporaryFile
     destination = destination.expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
-    # Test actual write permission, including protected/readonly Windows folders.
     with TemporaryFile(dir=destination):
         pass
     return destination
@@ -98,8 +99,6 @@ def prepare_destination(destination: Path) -> Path:
 
 def make_ydl_options(options: DownloadOptions, progress: Callable,
                      postprocess: Callable, logger: object) -> dict:
-    # FFmpeg may remove its source after extraction. Separate mode filenames
-    # prevent converting an existing video download in place and deleting it.
     suffix = {"video": "", "mp3": " - MP3", "audio": " - audio"}[options.mode]
     parameters = {
         "paths": {"home": str(options.destination)},
@@ -124,11 +123,16 @@ def make_ydl_options(options: DownloadOptions, progress: Callable,
     ffmpeg = find_tool("ffmpeg")
     if ffmpeg:
         parameters["ffmpeg_location"] = str(Path(ffmpeg).parent)
-    for runtime in ("deno", "node"):
-        executable = find_tool(runtime)
+
+    # The release embeds tiny QuickJS. Source installs may use Deno/Node instead.
+    for executable_name, runtime_name in (
+        ("qjs", "quickjs"), ("deno", "deno"), ("node", "node")
+    ):
+        executable = find_tool(executable_name)
         if executable:
-            parameters["js_runtimes"] = {runtime: {"path": executable}}
+            parameters["js_runtimes"] = {runtime_name: {"path": executable}}
             break
+
     if options.mode == "video":
         parameters.update(format="bv*+ba/b", merge_output_format="mkv")
     else:
@@ -147,24 +151,20 @@ def _youtube_dl(parameters: dict, allow_playlist: bool):
 
     class PlaylistAwareYDL(YoutubeDL):
         def process_ie_result(self, ie_result, download=True, extra_info=None):
-            # noplaylist alone does not reject URLs pointing ONLY at a playlist.
             if not allow_playlist and ie_result.get("_type") in {"playlist", "multi_video"}:
-                raise DownloadError("This link is a playlist. Enable 'Download full playlists' to continue.")
+                raise DownloadError(
+                    "This link is a playlist. Enable 'Download full playlists' to continue."
+                )
             return super().process_ie_result(ie_result, download, extra_info)
 
     return PlaylistAwareYDL(parameters)
 
 
 class DownloadQueue:
-    """Sequential URLs; callbacks execute on the caller's background thread.
+    """Download submitted URLs sequentially without blocking the GUI thread."""
 
-    A stop request finishes the current URL (including its playlist), then skips
-    the rest. This avoids interrupting a file write or FFmpeg conversion.
-    """
-
-    def __init__(self, options: DownloadOptions,
-                 emit: Callable[[DownloadEvent], None], stop: Event | None = None,
-                 factory: Callable | None = None):
+    def __init__(self, options: DownloadOptions, emit: Callable[[DownloadEvent], None],
+                 stop: Event | None = None, factory: Callable | None = None):
         self.options = options
         self.emit = emit
         self.stop = stop or Event()
@@ -198,13 +198,15 @@ class DownloadQueue:
                                             detail="Download received; finishing file…"))
                 elif status == "downloading":
                     total = data.get("total_bytes") or data.get("total_bytes_estimate")
-                    percent = min(100, data.get("downloaded_bytes", 0) * 100 / total) if total else None
+                    percent = (min(100, data.get("downloaded_bytes", 0) * 100 / total)
+                               if total else None)
                     details = []
                     if data.get("speed"):
                         details.append(f"{data['speed'] / 1024 / 1024:.1f} MiB/s")
                     if data.get("eta") is not None:
                         details.append(f"{data['eta']:.0f}s remaining")
-                    self.emit(DownloadEvent(index, "Downloading", title, percent, " • ".join(details)))
+                    self.emit(DownloadEvent(index, "Downloading", title, percent,
+                                            " • ".join(details)))
 
             def postprocess(data):
                 info = data.get("info_dict") or {}

@@ -1,0 +1,22 @@
+# pDrop Python dependencies for pip/venv-style environments.
+#
+# Use this file with plain pip/venv and other tools that can install standard
+# requirements.txt-style dependency lists. Poetry, Pipenv, uv, and similar tools
+# may also use or import these package requirements depending on their workflow.
+#
+# Install all Python packages at once with:
+#   python -m pip install -r requirements/pip-requirements.txt
+#
+# IMPORTANT: pip does not install the full external runtime stack used by pDrop.
+# You must also have the following available on your system/PATH:
+#   - Tk / tkinter support for your Python installation
+#   - FFmpeg (including ffprobe)
+#   - Deno 2.3.0 or newer (recommended source-install JavaScript runtime)
+#
+# Those external dependencies can be installed individually with your operating
+# system/package manager. You may also install the Python packages below one by
+# one instead of using this file if you prefer.
+
+yt-dlp[default]==2026.8.19
+yt-dlp-ejs==0.8.0
+pyinstaller>=6.11,<7
