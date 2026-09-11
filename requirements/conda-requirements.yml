@@ -5,8 +5,12 @@
 # and similar non-Conda environment managers do not install this YAML directly.
 # See pip-requirements.txt in this folder for a pip/venv-friendly alternative.
 #
-# This file installs the complete development/runtime stack in one environment,
+# This file installs the complete source/development stack in one environment,
 # including Python, Tk, yt-dlp, yt-dlp-ejs, FFmpeg/ffprobe, Deno, and PyInstaller.
+# Deno is the convenient JavaScript runtime for normal source use. The Windows
+# single-file release substitutes the much smaller QuickJS runtime at build time
+# to reduce pDrop.exe size and one-file extraction/startup overhead.
+#
 # You may also install these dependencies manually one by one if you prefer.
 #
 # Example:
