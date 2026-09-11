@@ -1,5 +1,3 @@
-"""Reusable yt-dlp download queue. No GUI dependencies or shell commands."""
-
 from dataclasses import dataclass
 import importlib.util
 from pathlib import Path

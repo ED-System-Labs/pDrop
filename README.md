@@ -91,19 +91,6 @@ Both requirements files are conveniences. You may install the dependencies manua
 
 Users downloading the Windows `pDrop.exe` release do not need Python, either requirements file, or a separate environment.
 
-## Build with GitHub Actions
-
-The workflow is `.github/workflows/build.yml`. It is intentionally manual (`workflow_dispatch`): pushes, pull requests, and tags do not automatically start builds.
-
-1. Open **Actions → Build Windows app → Run workflow**.
-2. Select the branch to test. Leave **tag** blank for a branch build, or enter an existing matching version tag for a release build.
-3. Leave **draft_release** unchecked for a normal test build.
-4. After success, download the artifact named `pDrop-<version>`. GitHub provides one ZIP containing only `pDrop.exe`.
-
-The workflow creates the Conda build environment, builds a PyInstaller **one-file** EXE, and runs a packaged-app smoke check with Conda removed from PATH. The temporary smoke-test JSON is not included in the downloadable app. The old standalone `tests/` directory is intentionally not present on this branch; validation is currently the packaged smoke test plus manual feature testing.
-
-For a release, update `version.py`, commit the intended code, create/push the matching tag, then run the workflow with that tag and **draft_release** enabled. Review the resulting draft before publishing it. The draft contains one `pDrop-<version>.zip`, which contains only `pDrop.exe`.
-
 ## Lightweight Windows build
 
 The Windows build is deliberately optimized around the single-portable-EXE goal:
@@ -121,14 +108,25 @@ Because a one-file PyInstaller application must unpack its embedded runtime into
 
 ## Windows SmartScreen
 
-New or unsigned Windows executables may show a Microsoft Defender SmartScreen warning such as **Windows protected your PC** or require **Run anyway**. File metadata improves identification but is not a digital signature and cannot guarantee removal of SmartScreen warnings. Long-term public distribution should use trusted code signing or another trusted distribution route.
-
-## Versioning
-
-`version.py` is the single source of truth for the pDrop application/release version. Update it when preparing a new release. The value is reused by the GUI, Windows file metadata, workflow validation, artifact naming, and release ZIP naming. `pDrop.py` and `pDrop.exe` themselves keep stable filenames so a newer EXE can simply replace an older one.
+New or unsigned Windows executables may show a Microsoft Defender SmartScreen warning such as **Windows protected your PC** or require **Run anyway**. File metadata improves identification but is not a digital signature and cannot guarantee removal of SmartScreen warnings. Long-term goals will include usage of trusted code signing or another trusted distribution route to avoid this pop up screen/step of using pDrop from/with its exe format. 
 
 ## Project files
 
+pDrop/ 
+├── pDrop.py 
+├── downloader.py 
+├── settings.py 
+├── version.py 
+├── build_windows.py 
+│ 
+├── requirements/ 
+│ 	├── conda-requirements.yml 
+│ 	└── pip-requirements.txt 
+│ 
+└── .github/ 
+	└── workflows/ 
+		└── build.yml
+		
 | File | Purpose |
 |---|---|
 | `pDrop.py` | Tkinter GUI, desktop entry point, themes, dialogs, and worker event handling |
@@ -142,6 +140,20 @@ New or unsigned Windows executables may show a Microsoft Defender SmartScreen wa
 
 pDrop is developed separately from pConvert. Its downloader module can be reused elsewhere without bringing along the Tkinter interface.
 
-## License
+## License & Third-party components
 
-pDrop's own code is licensed under the [MIT License](LICENSE). Bundled components retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+pDrop's own code is licensed under the [MIT License](LICENSE). Bundled components retain their own licenses. Dependencies retain their own licenses; pDrop's MIT license does not replace them.
+
+The Windows single-file build includes Python/Tk, yt-dlp, yt-dlp-ejs, FFmpeg/ffprobe, QuickJS, and their required runtime components inside `pDrop.exe`. PyInstaller extracts bundled runtime files to a private temporary location while the app is running; users do not need to keep separate DLLs, tools, or an `_internal` folder beside the executable.
+
+Normal source installations may use Deno instead of QuickJS. The Windows build intentionally substitutes QuickJS because it provides the JavaScript runtime yt-dlp needs with a much smaller packaged footprint.
+
+- [Python license](https://docs.python.org/3/license.html)
+- [yt-dlp licensing](https://github.com/yt-dlp/yt-dlp#license)
+- [yt-dlp-ejs](https://github.com/yt-dlp/ejs)
+- [FFmpeg legal information](https://ffmpeg.org/legal.html)
+- [QuickJS](https://bellard.org/quickjs/)
+- [Deno license](https://github.com/denoland/deno/blob/main/LICENSE.md) (source-install runtime)
+
+FFmpeg's applicable license depends on its build configuration and enabled libraries. Before publishing a binary release, review the actual bundled packages and provide any corresponding source/build materials required by their licenses. The optional release workflow creates a draft for this review; it never publishes the release automatically.
+
