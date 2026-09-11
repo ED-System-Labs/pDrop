@@ -22,6 +22,13 @@ Windows x64 is the initial release target; no Android build is included.
 4. Click **Download All**, or press **Enter** in the links box. Use **Shift+Enter** for another line; **Ctrl+Enter** also starts downloading.
 5. Watch each link's status and the overall progress. Use **Open Folder** to view the downloads. Select a row to see its latest details or error.
 
+Use **Clear Links** to empty the pasted-links box manually. Use **Clear Results** to remove completed, failed, or stopped entries from the results table without starting another download.
+
+The **Settings** button includes two persistent cleanup preferences:
+
+- **Clear pasted links when a download starts** — off by default. pDrop captures the submitted links first and then clears the input box.
+- **Clear previous results when a new download starts** — on by default to preserve the original behavior. Turn it off if you want previous completed/failed rows to remain until you press **Clear Results**.
+
 Links download one after another on a background thread. The window remains responsive, failed links do not stop the remaining queue, and **Retry Failed** retries only failed links using the currently selected settings.
 
 **Stop After Current** finishes the current URL before stopping the remaining queue. If that URL is a playlist, the playlist finishes first. Closing during a download offers the same finish-then-close behavior. To run stopped links later, paste them again or click Download All; completed files are not overwritten.
@@ -87,10 +94,12 @@ The workflow is `.github/workflows/build.yml`. Its only trigger is `workflow_dis
 
 1. Open **Actions → Build Windows app → Run workflow**.
 2. Select a branch. Leave **tag** blank to build that branch's selected commit, or enter an existing tag such as `0.1.0` to build that exact tag.
-3. Leave **draft_release** unchecked for a test build.
+3. Leave **draft_release** unchecked for a normal test build.
 4. After it succeeds, download the artifact named `pDrop-<version>`. GitHub downloads it as one ZIP containing only `pDrop.exe`.
 
-The workflow creates its build environment from `requirements/conda-requirements.yml`, runs tests, creates a single-file Windows app with PyInstaller, and checks that the packaged EXE works with Conda removed from PATH. The smoke-test report is temporary CI data and is not included with the downloadable app.
+The workflow creates its build environment from `requirements/conda-requirements.yml`, creates a single-file Windows app with PyInstaller, and runs a packaged-app smoke check with Conda removed from PATH. That check verifies the bundled downloader dependencies and that the Tkinter window can initialize. Its temporary JSON report is not included with the downloadable app.
+
+The old standalone `tests/` suite is intentionally not included on this branch. Validation is currently focused on the packaged executable plus manual feature testing.
 
 For a release:
 
@@ -102,18 +111,23 @@ The draft release contains one `pDrop-<version>.zip`, and that ZIP contains only
 
 Tags may use `0.1.0` or `v0.1.0`; their version must match `version.py`. The workflow never creates or moves tags, changes an existing release, or publishes a release automatically.
 
-## Local build and tests
+## Local build
 
 In the activated environment on Windows:
 
 ```powershell
-python -m unittest discover -s tests -v
 python build_windows.py
 ```
 
-The tests cover invalid/multiple links, queue failure isolation, stop behavior, playlist opt-in, settings, GUI status updates, and local-media integration. GUI tests skip on systems without a graphical display.
+The build outputs `dist/pDrop.exe`, validates the packaged executable, and copies the validated executable to `release/pDrop.exe` for GitHub Actions. Website changes can require a newer yt-dlp release: update the yt-dlp/EJS pins together in the appropriate requirements files, test manually, bump `version.py`, and rebuild.
 
-The build outputs `dist/pDrop.exe` and copies the validated executable to `release/pDrop.exe` for GitHub Actions. Website changes can require a newer yt-dlp release: update the yt-dlp/EJS pins together in the appropriate requirements files, test, bump `version.py`, and rebuild.
+`pDrop.exe` also receives normal Windows file metadata from `version.py`, including the product name, version, description, original filename, and ED-System-Labs company name. This improves file identification in Windows properties, but it is not a digital signature.
+
+## Windows SmartScreen
+
+New or unsigned Windows executables may show a Microsoft Defender SmartScreen warning such as **Windows protected your PC** or require **Run anyway**. This warning is based on application/file reputation and does not by itself mean pDrop contains malware.
+
+The build includes normal Windows version metadata, but metadata alone cannot create SmartScreen publisher reputation. Long-term public distribution should use a trusted Authenticode/code-signing identity or another trusted distribution route. Early unsigned builds may continue to show SmartScreen warnings.
 
 ## Project files
 
@@ -121,13 +135,12 @@ The build outputs `dist/pDrop.exe` and copies the validated executable to `relea
 |---|---|
 | `pDrop.py` | Tkinter GUI, desktop entry point, and background-worker event handling |
 | `downloader.py` | Reusable download queue, independent of the GUI |
-| `settings.py` | Persistent destination/mode preferences |
-| `version.py` | App/build version |
+| `settings.py` | Persistent preferences, including cleanup behavior |
+| `version.py` | Single app/build/version-metadata source |
 | `requirements/conda-requirements.yml` | Full Conda-compatible source/build environment |
 | `requirements/pip-requirements.txt` | Python dependencies for pip/venv-style environments |
-| `build_windows.py` | Single-file Windows packaging and bundled dependency checks |
+| `build_windows.py` | Single-file Windows packaging and bundled dependency validation |
 | `.github/workflows/build.yml` | Manual build and optional draft release |
-| `tests/` | Queue, settings, GUI, and local-media integration checks |
 
 pDrop is developed separately from pConvert. Its downloader module can be reused in pConvert later without bringing along the Tkinter interface.
 
