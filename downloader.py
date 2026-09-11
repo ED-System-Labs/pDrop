@@ -1,15 +1,14 @@
 """Reusable yt-dlp download queue. No GUI dependencies or shell commands."""
 
 from dataclasses import dataclass
-from pathlib import Path
-from threading import Event
-from typing import Callable
-from urllib.parse import urlsplit
 import importlib.util
+from pathlib import Path
 import shutil
 import sys
 import time
-
+from threading import Event
+from typing import Callable
+from urllib.parse import urlsplit
 
 MODES = {"video": "Video (best available)", "mp3": "Audio (MP3)",
          "audio": "Audio (original format)"}
@@ -66,7 +65,7 @@ def parse_links(text: str) -> list[str]:
 
 
 def find_tool(name: str) -> str | None:
-    """Prefer shipped executables; then use the active environment's PATH."""
+    """Prefer shipped executables, then use the active environment's PATH."""
     filename = name + (".exe" if sys.platform == "win32" else "")
     root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     for folder in (root / "tools", root):
@@ -124,11 +123,16 @@ def make_ydl_options(options: DownloadOptions, progress: Callable,
     ffmpeg = find_tool("ffmpeg")
     if ffmpeg:
         parameters["ffmpeg_location"] = str(Path(ffmpeg).parent)
-    for runtime in ("deno", "node"):
-        executable = find_tool(runtime)
+
+    # The release embeds tiny QuickJS. Source installs may use Deno/Node instead.
+    for executable_name, runtime_name in (
+        ("qjs", "quickjs"), ("deno", "deno"), ("node", "node")
+    ):
+        executable = find_tool(executable_name)
         if executable:
-            parameters["js_runtimes"] = {runtime: {"path": executable}}
+            parameters["js_runtimes"] = {runtime_name: {"path": executable}}
             break
+
     if options.mode == "video":
         parameters.update(format="bv*+ba/b", merge_output_format="mkv")
     else:
@@ -148,18 +152,19 @@ def _youtube_dl(parameters: dict, allow_playlist: bool):
     class PlaylistAwareYDL(YoutubeDL):
         def process_ie_result(self, ie_result, download=True, extra_info=None):
             if not allow_playlist and ie_result.get("_type") in {"playlist", "multi_video"}:
-                raise DownloadError("This link is a playlist. Enable 'Download full playlists' to continue.")
+                raise DownloadError(
+                    "This link is a playlist. Enable 'Download full playlists' to continue."
+                )
             return super().process_ie_result(ie_result, download, extra_info)
 
     return PlaylistAwareYDL(parameters)
 
 
 class DownloadQueue:
-    """Sequential URLs; callbacks execute on the caller's background thread."""
+    """Download submitted URLs sequentially without blocking the GUI thread."""
 
-    def __init__(self, options: DownloadOptions,
-                 emit: Callable[[DownloadEvent], None], stop: Event | None = None,
-                 factory: Callable | None = None):
+    def __init__(self, options: DownloadOptions, emit: Callable[[DownloadEvent], None],
+                 stop: Event | None = None, factory: Callable | None = None):
         self.options = options
         self.emit = emit
         self.stop = stop or Event()
@@ -193,13 +198,15 @@ class DownloadQueue:
                                             detail="Download received; finishing file…"))
                 elif status == "downloading":
                     total = data.get("total_bytes") or data.get("total_bytes_estimate")
-                    percent = min(100, data.get("downloaded_bytes", 0) * 100 / total) if total else None
+                    percent = (min(100, data.get("downloaded_bytes", 0) * 100 / total)
+                               if total else None)
                     details = []
                     if data.get("speed"):
                         details.append(f"{data['speed'] / 1024 / 1024:.1f} MiB/s")
                     if data.get("eta") is not None:
                         details.append(f"{data['eta']:.0f}s remaining")
-                    self.emit(DownloadEvent(index, "Downloading", title, percent, " • ".join(details)))
+                    self.emit(DownloadEvent(index, "Downloading", title, percent,
+                                            " • ".join(details)))
 
             def postprocess(data):
                 info = data.get("info_dict") or {}
