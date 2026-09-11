@@ -11,7 +11,7 @@
 # You must also have the following available on your system/PATH:
 #   - Tk / tkinter support for your Python installation
 #   - FFmpeg (including ffprobe)
-#   - Deno 2 or newer
+#   - Deno 2.3.0 or newer (recommended source-install JavaScript runtime)
 #
 # Those external dependencies can be installed individually with your operating
 # system/package manager. You may also install the Python packages below one by
