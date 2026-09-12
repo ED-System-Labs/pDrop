@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 import importlib.util
 from pathlib import Path
@@ -14,16 +16,25 @@ MODES = {
     "audio": "Audio (original format)",
 }
 
+CONFLICTS = {
+    "skip": "Keep existing / skip",
+    "overwrite": "Overwrite existing",
+    "rename": "Save a new copy",
+}
+
 
 @dataclass(frozen=True)
 class DownloadOptions:
     destination: Path
     mode: str = "video"
     playlist: bool = False
+    conflict: str = "skip"
 
     def __post_init__(self):
         if self.mode not in MODES:
             raise ValueError("Choose a supported output mode.")
+        if self.conflict not in CONFLICTS:
+            raise ValueError("Choose a supported existing-file behavior.")
 
 
 @dataclass(frozen=True)
@@ -34,6 +45,10 @@ class DownloadEvent:
     percent: float | None = None
     detail: str = ""
     files: tuple[str, ...] = ()
+    downloaded_bytes: int | None = None
+    total_bytes: int | None = None
+    speed: float | None = None
+    eta: float | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +57,7 @@ class DownloadResult:
     status: str
     detail: str = ""
     files: tuple[str, ...] = ()
+    title: str = ""
 
 
 def parse_links(text: str) -> list[str]:
@@ -107,6 +123,17 @@ def prepare_destination(destination: Path) -> Path:
     return destination
 
 
+def _format_bytes(value: int | float | None) -> str:
+    if value is None:
+        return ""
+    size = float(value)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if abs(size) < 1024 or unit == "TiB":
+            return f"{size:.1f} {unit}" if unit != "B" else f"{size:.0f} B"
+        size /= 1024
+    return f"{size:.1f} TiB"
+
+
 def make_ydl_options(
     options: DownloadOptions,
     progress: Callable,
@@ -114,18 +141,22 @@ def make_ydl_options(
     logger: object,
 ) -> dict:
     suffix = {"video": "", "mp3": " - MP3", "audio": " - audio"}[options.mode]
+    copy_suffix = " - %(epoch)s" if options.conflict == "rename" else ""
     parameters = {
         "paths": {"home": str(options.destination)},
         "outtmpl": {
-            "default": "%(title).160B [%(id)s]" + suffix + ".%(ext)s"
+            "default": (
+                "%(title).150B [%(id)s]"
+                + suffix
+                + copy_suffix
+                + ".%(ext)s"
+            )
         },
         "windowsfilenames": True,
-        # yt-dlp's site, embed, and generic extractors are all left enabled.
-        # The toggle permits both normal playlists and multi-video webpages.
         "noplaylist": not options.playlist,
         "ignoreerrors": False,
-        "overwrites": False,
-        "continuedl": True,
+        "overwrites": options.conflict == "overwrite",
+        "continuedl": options.conflict != "overwrite",
         "quiet": True,
         "no_warnings": False,
         "noprogress": True,
@@ -142,7 +173,6 @@ def make_ydl_options(
     if ffmpeg:
         parameters["ffmpeg_location"] = str(Path(ffmpeg).parent)
 
-    # The release embeds tiny QuickJS. Source installs may use Deno/Node instead.
     for executable_name, runtime_name in (
         ("qjs", "quickjs"),
         ("deno", "deno"),
@@ -186,7 +216,9 @@ def _youtube_dl(parameters: dict, allow_playlist: bool):
     return PlaylistAwareYDL(parameters)
 
 
-def _normalize_output_paths(candidates: set[str], destination: Path) -> tuple[str, ...]:
+def _normalize_output_paths(
+    candidates: set[str], destination: Path
+) -> tuple[str, ...]:
     """Return existing output files contained inside the selected destination."""
     root = destination.resolve()
     output = []
@@ -240,14 +272,22 @@ class DownloadQueue:
         results = []
         for index, url in enumerate(links):
             if self.stop.is_set():
-                self.emit(DownloadEvent(index, "Stopped", detail="Not started."))
-                results.append(DownloadResult(url, "Stopped"))
+                detail = "Not started because the queue was stopped."
+                self.emit(
+                    DownloadEvent(index, "Stopped", title=url, detail=detail)
+                )
+                results.append(
+                    DownloadResult(url, "Stopped", detail=detail, title=url)
+                )
                 continue
 
-            self.emit(DownloadEvent(index, "Starting", title=url))
+            self.emit(
+                DownloadEvent(index, "Starting", title=url, detail="Connecting…")
+            )
             last_progress = 0.0
             errors = []
             output_paths: set[str] = set()
+            last_title = url
 
             def remember(data):
                 if not isinstance(data, dict):
@@ -259,7 +299,7 @@ class DownloadQueue:
                 _collect_info_paths(data.get("info_dict"), output_paths)
 
             def progress(data):
-                nonlocal last_progress
+                nonlocal last_progress, last_title
                 remember(data)
                 now = time.monotonic()
                 status = data.get("status")
@@ -267,51 +307,76 @@ class DownloadQueue:
                     return
                 last_progress = now
                 info = data.get("info_dict") or {}
-                title = str(info.get("title") or url)
+                title = str(info.get("title") or last_title or url)
+                last_title = title
                 playlist_index = info.get("playlist_index")
+                playlist_count = info.get("playlist_count")
+                display_title = title
                 if playlist_index is not None:
-                    title = f"{playlist_index}: {title}"
+                    if playlist_count:
+                        display_title = f"{playlist_index}/{playlist_count}: {title}"
+                    else:
+                        display_title = f"{playlist_index}: {title}"
+
                 if status == "finished":
                     self.emit(
                         DownloadEvent(
                             index,
                             "Processing",
-                            title=title,
+                            title=display_title,
+                            percent=100,
                             detail="Download received; finishing file…",
                         )
                     )
                 elif status == "downloading":
+                    downloaded = data.get("downloaded_bytes")
                     total = data.get("total_bytes") or data.get(
                         "total_bytes_estimate"
                     )
+                    speed = data.get("speed")
+                    eta = data.get("eta")
                     percent = (
-                        min(100, data.get("downloaded_bytes", 0) * 100 / total)
+                        min(100, (downloaded or 0) * 100 / total)
                         if total
                         else None
                     )
                     details = []
-                    if data.get("speed"):
-                        details.append(f"{data['speed'] / 1024 / 1024:.1f} MiB/s")
-                    if data.get("eta") is not None:
-                        details.append(f"{data['eta']:.0f}s remaining")
+                    if downloaded is not None:
+                        if total:
+                            details.append(
+                                f"{_format_bytes(downloaded)} / {_format_bytes(total)}"
+                            )
+                        else:
+                            details.append(_format_bytes(downloaded))
+                    if speed:
+                        details.append(f"{_format_bytes(speed)}/s")
+                    if eta is not None:
+                        details.append(f"ETA {eta:.0f}s")
                     self.emit(
                         DownloadEvent(
                             index,
                             "Downloading",
-                            title,
+                            display_title,
                             percent,
                             " • ".join(details),
+                            downloaded_bytes=downloaded,
+                            total_bytes=total,
+                            speed=speed,
+                            eta=eta,
                         )
                     )
 
             def postprocess(data):
+                nonlocal last_title
                 remember(data)
                 info = data.get("info_dict") or {}
+                last_title = str(info.get("title") or last_title or url)
                 self.emit(
                     DownloadEvent(
                         index,
                         "Processing",
-                        str(info.get("title") or url),
+                        last_title,
+                        percent=100,
                         detail="Merging or converting media…",
                     )
                 )
@@ -326,7 +391,14 @@ class DownloadQueue:
                     pass
 
                 def warning(self, message):
-                    emit(DownloadEvent(index, "Warning", detail=str(message)))
+                    emit(
+                        DownloadEvent(
+                            index,
+                            "Warning",
+                            title=last_title,
+                            detail=str(message),
+                        )
+                    )
 
                 def error(self, message):
                     errors.append(str(message))
@@ -338,33 +410,70 @@ class DownloadQueue:
                 with self.factory(parameters, self.options.playlist) as ydl:
                     info = ydl.extract_info(url, download=True)
                     _collect_info_paths(info, output_paths)
+                    if isinstance(info, dict):
+                        last_title = str(info.get("title") or last_title)
                 if errors:
                     raise RuntimeError(errors[-1])
             except Exception as error:
-                detail = str(error).removeprefix("ERROR: ").strip() or type(error).__name__
-                if "Unsupported URL" in detail or "unsupported url" in detail.lower():
-                    detail = (
-                        "This page is not currently supported by yt-dlp's site, embed, "
-                        "or generic extractors. pDrop does not bypass DRM or protected "
-                        "access controls."
-                    )
-                self.emit(DownloadEvent(index, "Failed", detail=detail))
-                results.append(DownloadResult(url, "Failed", detail))
-            else:
-                files = _normalize_output_paths(output_paths, self.options.destination)
                 detail = (
-                    f"Saved {len(files)} file{'s' if len(files) != 1 else ''}."
-                    if files
-                    else "Saved, or already present in the destination."
+                    str(error).removeprefix("ERROR: ").strip()
+                    or type(error).__name__
                 )
+                if (
+                    "Unsupported URL" in detail
+                    or "unsupported url" in detail.lower()
+                ):
+                    detail = (
+                        "This page is not currently supported by yt-dlp's site, "
+                        "embed, or generic extractors. pDrop does not bypass DRM "
+                        "or protected access controls."
+                    )
+                self.emit(
+                    DownloadEvent(
+                        index,
+                        "Failed",
+                        title=last_title,
+                        detail=detail,
+                    )
+                )
+                results.append(
+                    DownloadResult(
+                        url,
+                        "Failed",
+                        detail=detail,
+                        title=last_title,
+                    )
+                )
+            else:
+                files = _normalize_output_paths(
+                    output_paths, self.options.destination
+                )
+                if files:
+                    detail = (
+                        f"Saved {len(files)} file"
+                        f"{'s' if len(files) != 1 else ''}."
+                    )
+                elif self.options.conflict == "skip":
+                    detail = "Saved, or already present in the destination."
+                else:
+                    detail = "Download finished."
                 self.emit(
                     DownloadEvent(
                         index,
                         "Completed",
+                        title=last_title,
                         percent=100,
                         detail=detail,
                         files=files,
                     )
                 )
-                results.append(DownloadResult(url, "Completed", detail, files))
+                results.append(
+                    DownloadResult(
+                        url,
+                        "Completed",
+                        detail=detail,
+                        files=files,
+                        title=last_title,
+                    )
+                )
         return results
