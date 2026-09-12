@@ -120,9 +120,13 @@ def main():
         "--exclude-module", "pydoc",
         "--exclude-module", "tkinter.test",
         "--add-data", f"{ROOT / 'LICENSE'}:.",
-        "--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.md'}:.",
         "--add-data", f"{icon}:assets",
     ]
+
+    third_party_notices = ROOT / "THIRD_PARTY_NOTICES.md"
+    if third_party_notices.is_file():
+        command.extend(["--add-data", f"{third_party_notices}:."])
+
     for path in tools.values():
         command.extend(["--add-binary", f"{path}:."])
     command.append("pDrop.py")
