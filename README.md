@@ -1,6 +1,6 @@
 <div align="center">
 
-[![Download pDrop](https://img.shields.io/badge/Download-pDrop-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases)
+[![Download pDrop](https://img.shields.io/badge/Download-pDrop-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases/latest)
 
 </div>
 
@@ -12,19 +12,19 @@ A lightweight Python desktop app for downloading videos and audio from links, wi
 
 ## Download and run
 
-When a release is available, download `pDrop-<version>.zip` from [Releases](https://github.com/ED-System-Labs/pDrop/releases), extract it once, and then open `pDrop.exe`.
+Download the newest `pDrop-<version>.zip` from [Latest Release](https://github.com/ED-System-Labs/pDrop/releases/latest), extract it once, and then open `pDrop.exe`.
 
-Windows is the initial release target and the windows is the only platform this has been tested on so far.  
+Windows is the initial release target and Windows is currently the only platform the packaged app has been tested on.
 
 ## Using pDrop
 
-1. Paste one or more links, one per line.
+1. Paste one or more links, one per line, or use **Paste**.
 2. Choose a destination with **Browse**.
 3. Select **Video**, **MP3**, or **Original Audio**.
 4. Click **Download All**.
-5. Follow progress in the **Downloads** list.
+5. Follow live title, progress, transfer size, speed, and ETA details in the **Downloads** area when available.
 
-Duplicate links are removed automatically. pDrop remembers your destination, mode, appearance, and saved preferences.
+Duplicate links are removed automatically. pDrop remembers your destination, mode, playlist preference, appearance, accent, existing-file behavior, and saved preferences.
 
 ## Download options
 
@@ -34,30 +34,52 @@ Duplicate links are removed automatically. pDrop remembers your destination, mod
 | **Audio (MP3)** | Converts extracted audio to MP3 at a target 192 kbps |
 | **Audio (original format)** | Extracts audio without forcing MP3 |
 | **Download playlists / multi-video pages** | Enables supported playlists and pages containing multiple videos |
+| **Existing files** | Choose whether to keep/skip an existing output, overwrite it, or save a new copy |
 
 ## Controls
 
 | Control | Purpose |
 | --- | --- |
+| **Download All** | Downloads all links currently entered |
+| **Download Selected** | Re-downloads only selected result rows |
 | **Retry Failed** | Retries failed downloads only |
 | **Stop After Current** | Finishes the current item, then stops the remaining queue |
-| **Resume Queue** | Cancels a pending stop and continues downloading |
+| **Resume Queue** | Cancels a pending stop before the current item finishes |
+| **Resume Remaining** | Starts the links that were left stopped after the queue has ended |
+| **History** | Opens persistent attempted-download history saved between sessions |
+| **Paste** | Pastes clipboard contents into the Links box |
 | **Clear** | Clears pasted links |
-| **Clear Results** | Clears displayed download history only |
-| **Remove Selected** | Removes selected results without deleting files |
-| **Select All** | Selects all result rows |
+| **Clear Results** | Clears visible result rows only; persistent history is kept |
+| **Remove Selected** | Removes selected visible results without deleting files or history |
+| **Select All** | Selects all visible result rows |
 | **Delete Files** | Deletes files associated with selected results after confirmation |
+| **Open File** | Opens the tracked downloaded file for one selected result |
 | **Open Folder** | Opens the download destination |
 | **Shift+Enter** | Adds another link line |
 | **Ctrl+Enter** | Starts downloading |
 | **Ctrl+A** | Selects all download results |
-| **Double-click result** | Opens that result's folder |
+| **Ctrl+R** | Downloads selected result rows again |
+| **Delete** | Removes selected visible result rows |
+| **Enter / Double-click result** | Opens its downloaded file when available, otherwise its folder |
 
-Right-click the **Links** box for Paste/Copy/Cut/Clear actions. Right-click download results for folder, copy, selection, removal, clearing, and file-deletion options.
+Right-click the **Links** box for Paste/Copy/Cut/Clear actions. Right-click download results for file/folder opening, re-downloading, copying, selecting, removal, clearing, and file-deletion options.
 
 Downloads run sequentially in the background so the GUI stays responsive. Failed items do not stop the queue, and closing during a download can finish the current item before stopping and closing.
 
-**Remove Selected** and **Clear Results** only change the GUI. **Delete Files** removes the actual downloaded files from disk.
+**Remove Selected** and **Clear Results** only change the current GUI. **Delete Files** removes the actual downloaded files from disk. Persistent **History** is managed separately.
+
+## Download history
+
+pDrop keeps a persistent history of attempted links between sessions. The History window supports:
+
+- selecting individual or all entries
+- copying saved links
+- downloading selected history entries again
+- deleting selected history entries
+- clearing all saved history without deleting downloaded files
+- configurable history retention of 100, 500, 1,000, or unlimited entries
+
+History is stored in the normal pDrop application-data folder, separate from the portable executable.
 
 ## Appearance and settings
 
@@ -67,29 +89,47 @@ Downloads run sequentially in the background so the GUI stays responsive. Failed
 - **Dark** — modern dark appearance.
 - **Clam (OG Beta)** — keeps the original pDrop beta color/style feel for users who prefer it.
 
-The current window size is remembered automatically. 
-Settings also includes options to enable/disable:
+Accent choices include Windows accent, Blue, Emerald, Violet, Rose, and Amber.
 
-- **Clear pasted links when a download starts** — off by default. pDrop captures the links first, then clears the input box.
-- **Clear previous results when a new download starts** — on by default to preserve the original behavior. Turn it off to retain earlier rows until you clear them manually.
+The current window size is remembered automatically. Settings also includes options for:
+
+- existing-file behavior: keep/skip, overwrite, or save a new copy
+- playlist / multi-video downloading
+- clearing pasted links when a download starts
+- clearing previous visible results when a new download starts
+- optional completion alert when a queue finishes
+- persistent history retention limit
+
+## About and updates
+
+The **About** dialog shows the current pDrop version and provides:
+
+- **Check for Updates** — compares the installed version with GitHub's latest published release
+- **Open Releases** — opens the latest GitHub release page for manual download
+- **Copy Diagnostics** — copies pDrop, Python, yt-dlp, JavaScript runtime, FFmpeg, and FFprobe information for troubleshooting
+- **GitHub** — opens the project repository
+
+Updates remain manual; pDrop does not replace its own executable automatically.
 
 ## Run from source
 
-Source dependency files are kept together in the `requirements/` folder. Choose the file that matches your environment manager. Detailed steps not provided per enviornment as this project focuses on providing an interface (GUI) for those who don't want to or know how to use just yt-dlp i.e. in a terminal. 
-If requested, more detailed steps for running from source can be added either here or to a seperate file in this repo detailing all the necessary steps for running from source. 
+Source dependency files are kept together in the `requirements/` folder. Choose the file that matches your environment manager. Detailed steps are not provided per environment because this project focuses on providing a GUI for users who do not want to use yt-dlp directly in a terminal.
+
+If requested, more detailed source-install steps can be added separately.
 
 ## Windows SmartScreen
 
-New or unsigned Windows executables may show a Microsoft Defender SmartScreen warning such as **Windows protected your PC** or require **Run anyway**. File metadata improves identification but is not a digital signature and cannot guarantee removal of SmartScreen warnings. Long-term goals will include usage of trusted code signing or another trusted distribution route to avoid this pop up screen/step of using pDrop from/with its exe format. 
+New or unsigned Windows executables may show a Microsoft Defender SmartScreen warning such as **Windows protected your PC** or require **Run anyway**. File metadata improves identification but is not a digital signature and cannot guarantee removal of SmartScreen warnings. A future trusted code-signing or distribution route may reduce this friction.
 
 ## Project files
 
 | File | Purpose |
 |---|---|
-| `pDrop.py` | Tkinter GUI, desktop entry point, themes, dialogs, and worker event handling |
-| `downloader.py` | Reusable yt-dlp download queue, independent of the GUI |
-| `settings.py` | Persistent user preferences |
+| `pDrop.py` | Tkinter GUI, desktop entry point, themes, dialogs, queue controls, history UI, and worker event handling |
+| `downloader.py` | Reusable yt-dlp download queue, progress reporting, and output handling independent of the GUI |
+| `settings.py` | Persistent preferences and download-history storage |
 | `version.py` | Single app/release/version-metadata source |
+| `assets/pDrop.ico` | Windows application/executable icon bundled inside `pDrop.exe` |
 | `requirements/conda-requirements.yml` | Full Conda-compatible source/build environment |
 | `requirements/pip-requirements.txt` | Python dependencies for pip/venv-style environments |
 | `build_windows.py` | Optimized single-file Windows packaging and smoke validation |
@@ -113,4 +153,3 @@ Normal source installations may use Deno instead of QuickJS. The Windows build i
 - [Deno license](https://github.com/denoland/deno/blob/main/LICENSE.md) (source-install runtime)
 
 FFmpeg's applicable license depends on its build configuration and enabled libraries. Before publishing a binary release, review the actual bundled packages and provide any corresponding source/build materials required by their licenses. The optional release workflow creates a draft for this review; it never publishes the release automatically.
-
