@@ -1,8 +1,6 @@
 <div align="center">
 
 [![Download pDrop](https://img.shields.io/badge/Download-pDrop-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases)
-[![Report an Issue](https://img.shields.io/badge/Report-an_Issue-D73A49?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/issues)
-[![View Source](https://img.shields.io/badge/View-Source-24292F?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop)
 
 </div>
 
