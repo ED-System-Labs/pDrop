@@ -1,6 +1,9 @@
 """pDrop desktop entry point: python pDrop.py."""
 
+from __future__ import annotations
+
 import argparse
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -8,11 +11,14 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from urllib.request import Request, urlopen
 import webbrowser
 
 from downloader import (
+    CONFLICTS,
     MODES,
     DownloadEvent,
     DownloadOptions,
@@ -22,12 +28,15 @@ from downloader import (
     parse_links,
     prepare_destination,
 )
-from settings import load_settings, save_settings
+from settings import load_history, load_settings, save_history, save_settings
 from version import __version__
 
 
 REPOSITORY_URL = "https://github.com/ED-System-Labs/pDrop"
-RELEASES_URL = f"{REPOSITORY_URL}/releases"
+RELEASES_URL = f"{REPOSITORY_URL}/releases/latest"
+LATEST_RELEASE_API = (
+    "https://api.github.com/repos/ED-System-Labs/pDrop/releases/latest"
+)
 
 APPEARANCE_CHOICES = {
     "system": "System",
@@ -53,36 +62,49 @@ ACCENTS = {
     "amber": "#c66b10",
 }
 
+HISTORY_LIMIT_CHOICES = {
+    "100 entries": 100,
+    "500 entries": 500,
+    "1,000 entries": 1000,
+    "Unlimited": 0,
+}
+
 PALETTES = {
     "light": {
         "bg": "#f4f6fa", "card": "#ffffff", "input": "#ffffff",
         "text": "#182230", "muted": "#667085", "border": "#dfe4ec",
-        "header": "#111c30", "header_text": "#ffffff", "header_muted": "#bdc8da",
-        "primary": "#2867e8", "primary_active": "#1e55c7", "primary_disabled": "#9bb4e8",
+        "header": "#111c30", "header_text": "#ffffff",
+        "header_muted": "#bdc8da", "primary": "#2867e8",
+        "primary_active": "#1e55c7", "primary_disabled": "#9bb4e8",
         "success": "#18794e", "success_bg": "#eaf8f0",
         "danger": "#b42318", "danger_bg": "#fff0ee",
         "warning": "#9a6700", "warning_bg": "#fff7db",
-        "selection": "#dce8ff", "stop": "#b65b00", "stop_active": "#944a00",
+        "selection": "#dce8ff", "stop": "#b65b00",
+        "stop_active": "#944a00",
     },
     "dark": {
         "bg": "#0e131b", "card": "#171e29", "input": "#111823",
         "text": "#f2f4f7", "muted": "#98a2b3", "border": "#2b3544",
-        "header": "#090e15", "header_text": "#ffffff", "header_muted": "#aebbd0",
-        "primary": "#5b82ff", "primary_active": "#7696ff", "primary_disabled": "#39496f",
+        "header": "#090e15", "header_text": "#ffffff",
+        "header_muted": "#aebbd0", "primary": "#5b82ff",
+        "primary_active": "#7696ff", "primary_disabled": "#39496f",
         "success": "#64d69a", "success_bg": "#173326",
         "danger": "#ff8a80", "danger_bg": "#3a201f",
         "warning": "#f6c453", "warning_bg": "#382f18",
-        "selection": "#26395f", "stop": "#d58b35", "stop_active": "#e2a45d",
+        "selection": "#26395f", "stop": "#d58b35",
+        "stop_active": "#e2a45d",
     },
     "clam": {
         "bg": "#f3f5f9", "card": "#f3f5f9", "input": "#ffffff",
         "text": "#1f2937", "muted": "#667085", "border": "#cfd6e0",
-        "header": "#17243c", "header_text": "#ffffff", "header_muted": "#c3d2eb",
-        "primary": "#2563eb", "primary_active": "#1d4ed8", "primary_disabled": "#94a3b8",
+        "header": "#17243c", "header_text": "#ffffff",
+        "header_muted": "#c3d2eb", "primary": "#2563eb",
+        "primary_active": "#1d4ed8", "primary_disabled": "#94a3b8",
         "success": "#167046", "success_bg": "#edf8f2",
         "danger": "#b42318", "danger_bg": "#fff0ee",
         "warning": "#946200", "warning_bg": "#fff6d8",
-        "selection": "#dbeafe", "stop": "#b65b00", "stop_active": "#944a00",
+        "selection": "#dbeafe", "stop": "#b65b00",
+        "stop_active": "#944a00",
     },
 }
 
@@ -105,8 +127,10 @@ def _system_theme() -> str:
     if sys.platform == "win32":
         try:
             import winreg
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            )
             value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
             return "light" if value else "dark"
         except OSError:
@@ -118,10 +142,16 @@ def _system_accent() -> str:
     if sys.platform == "win32":
         try:
             import winreg
-            key = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
-                r"Software\Microsoft\Windows\DWM")
+            key = winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\DWM",
+            )
             value, _ = winreg.QueryValueEx(key, "ColorizationColor")
-            return f"#{int(value) & 0xFFFFFF:06x}"
+            raw = int(value)
+            red = raw & 0xFF
+            green = (raw >> 8) & 0xFF
+            blue = (raw >> 16) & 0xFF
+            return f"#{red:02x}{green:02x}{blue:02x}"
         except (OSError, TypeError, ValueError):
             pass
     return ACCENTS["blue"]
@@ -134,10 +164,18 @@ def _shade(hex_color: str, factor: float) -> str:
     except (ValueError, TypeError):
         return ACCENTS["blue"]
     if factor >= 0:
-        rgb = [round(value + (255 - value) * min(factor, 1)) for value in rgb]
+        rgb = [
+            round(value + (255 - value) * min(factor, 1))
+            for value in rgb
+        ]
     else:
-        rgb = [round(value * (1 + max(factor, -1))) for value in rgb]
-    return "#" + "".join(f"{max(0, min(255, value)):02x}" for value in rgb)
+        rgb = [
+            round(value * (1 + max(factor, -1)))
+            for value in rgb
+        ]
+    return "#" + "".join(
+        f"{max(0, min(255, value)):02x}" for value in rgb
+    )
 
 
 def _valid_window_size(value) -> str | None:
@@ -152,57 +190,104 @@ def _valid_window_size(value) -> str | None:
     return None
 
 
+def _version_tuple(value: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(part) for part in value.lstrip("v").split("."))
+    except ValueError:
+        return (0,)
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title(f"pDrop {__version__}")
         _set_window_icon(self)
-        self.minsize(800, 650)
+        self.minsize(820, 670)
+
         self.events = queue.Queue()
         self.stop_event = threading.Event()
         self.stop_committed = False
         self.busy = False
         self.closing = False
+
         self.results = []
         self.links = []
-        self.details = {}
-        self.row_urls = {}
-        self.row_destinations = {}
-        self.row_files = {}
+        self.details: dict[str, str] = {}
+        self.row_urls: dict[str, str] = {}
+        self.row_destinations: dict[str, str] = {}
+        self.row_files: dict[str, tuple[str, ...]] = {}
+        self.row_history_ids: dict[str, str] = {}
         self.finished = 0
-        self.active_destination = None
+        self.active_destination: Path | None = None
         self.batch_number = 0
-        self.row_ids = {}
+        self.row_ids: dict[int, str] = {}
+        self.active_history_ids: dict[int, str] = {}
+        self.stopped_urls: list[str] = []
 
         preferences = load_settings()
-        self.geometry(_valid_window_size(preferences.get("window_size")) or "980x790")
+        self.history = load_history()
+
+        self.geometry(
+            _valid_window_size(preferences.get("window_size")) or "1040x820"
+        )
         destination = preferences.get("destination")
         if not isinstance(destination, str) or not destination.strip():
             destination = str(Path.home() / "Downloads")
         self.destination = tk.StringVar(value=destination)
+
         mode = preferences.get("mode", "video")
-        self.mode = tk.StringVar(value=MODES.get(mode, MODES["video"])
-                                 if isinstance(mode, str) else MODES["video"])
-        self.playlist = tk.BooleanVar(value=False)
+        self.mode = tk.StringVar(
+            value=MODES.get(mode, MODES["video"])
+            if isinstance(mode, str)
+            else MODES["video"]
+        )
+        self.playlist = tk.BooleanVar(
+            value=preferences.get("playlist", False) is True
+        )
+
+        conflict = preferences.get("conflict", "skip")
+        if conflict not in CONFLICTS:
+            conflict = "skip"
+        self.conflict = tk.StringVar(value=CONFLICTS[conflict])
+
         self.clear_links_on_start = tk.BooleanVar(
-            value=preferences.get("clear_links_on_start", False) is True)
+            value=preferences.get("clear_links_on_start", False) is True
+        )
         self.clear_results_on_start = tk.BooleanVar(
-            value=preferences.get("clear_results_on_start", True) is not False)
+            value=preferences.get("clear_results_on_start", True) is not False
+        )
+        self.completion_alert = tk.BooleanVar(
+            value=preferences.get("completion_alert", False) is True
+        )
+
+        history_limit = preferences.get("history_limit", 500)
+        if not isinstance(history_limit, int) or history_limit < 0:
+            history_limit = 500
+        self.history_limit = tk.IntVar(value=history_limit)
+
         appearance = preferences.get("appearance", "system")
         if appearance not in APPEARANCE_CHOICES:
             appearance = "system"
         self.appearance = tk.StringVar(value=appearance)
+
         accent = preferences.get("accent", "system")
         if accent not in ACCENT_CHOICES:
             accent = "system"
         self.accent = tk.StringVar(value=accent)
-        self.summary = tk.StringVar(value="Ready · Paste links to get started")
-        self.detail = tk.StringVar(value="Select a download to see its details.")
+
+        self.summary = tk.StringVar(
+            value="Ready · Paste links to get started"
+        )
+        self.detail = tk.StringVar(
+            value="Select a download to see its details."
+        )
+
         self.style = ttk.Style(self)
         self.palette = dict(PALETTES["light"])
         self._configure_styles()
         self._build_ui()
         self._refresh_native_colors()
+
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.bind("<Control-Return>", self._enter_download)
         self.after(80, self._poll)
@@ -216,8 +301,26 @@ class App(tk.Tk):
         return _system_accent() if selected == "system" else ACCENTS[selected]
 
     def _button_layout(self):
-        return [("Button.border", {"sticky": "nswe", "border": "1", "children": [
-            ("Button.padding", {"sticky": "nswe", "children": [("Button.label", {"sticky": "nswe"})]})]})]
+        return [
+            (
+                "Button.border",
+                {
+                    "sticky": "nswe",
+                    "border": "1",
+                    "children": [
+                        (
+                            "Button.padding",
+                            {
+                                "sticky": "nswe",
+                                "children": [
+                                    ("Button.label", {"sticky": "nswe"})
+                                ],
+                            },
+                        )
+                    ],
+                },
+            )
+        ]
 
     def _configure_styles(self):
         resolved = self._resolved_appearance()
@@ -225,8 +328,13 @@ class App(tk.Tk):
         if resolved != "clam":
             primary = self._resolved_accent()
             self.palette["primary"] = primary
-            self.palette["primary_active"] = _shade(primary, 0.16 if resolved == "dark" else -0.14)
-            self.palette["primary_disabled"] = _shade(primary, -0.48 if resolved == "dark" else 0.48)
+            self.palette["primary_active"] = _shade(
+                primary, 0.16 if resolved == "dark" else -0.14
+            )
+            self.palette["primary_disabled"] = _shade(
+                primary, -0.48 if resolved == "dark" else 0.48
+            )
+
         p = self.palette
         self.style.theme_use("clam")
         self.configure(background=p["bg"])
@@ -286,6 +394,8 @@ class App(tk.Tk):
         self.settings_button.pack(side="right")
         self.about_button = ttk.Button(header_right, text="About", style="Header.TButton", command=self._open_about, takefocus=False)
         self.about_button.pack(side="right", padx=(0, 2))
+        self.history_button = ttk.Button(header_right, text="History", style="Header.TButton", command=self._open_history, takefocus=False)
+        self.history_button.pack(side="right", padx=(0, 2))
         self.version_label = tk.Label(header_right, text=f"v{__version__}", bg=p["header"], fg=p["header_muted"], font=("Segoe UI", 9))
         self.version_label.pack(side="right", padx=(0, 8), pady=(6, 0))
 
@@ -302,6 +412,8 @@ class App(tk.Tk):
         ttk.Label(links_header, text="one per line", style="Muted.TLabel").pack(side="left", padx=(8, 0))
         self.clear_links_button = ttk.Button(links_header, text="Clear", style="Quiet.TButton", command=self._clear_links, takefocus=False)
         self.clear_links_button.pack(side="right")
+        self.paste_button = ttk.Button(links_header, text="Paste", style="Quiet.TButton", command=self._paste_links, takefocus=False)
+        self.paste_button.pack(side="right", padx=(0, 4))
         input_frame = ttk.Frame(links_card, style="Card.TFrame")
         input_frame.grid(row=1, column=0, sticky="ew", pady=(9, 5))
         self.input = tk.Text(input_frame, height=4, wrap="none", font=("Segoe UI", 10), relief="flat", borderwidth=0, padx=11, pady=9, undo=True)
@@ -336,10 +448,14 @@ class App(tk.Tk):
         self.download.pack(side="left")
         self.retry = ttk.Button(action_bar, text="Retry Failed", command=self._retry, state="disabled", takefocus=False)
         self.retry.pack(side="left", padx=(8, 0))
+        self.resume_remaining = ttk.Button(action_bar, text="Resume Remaining", command=self._resume_remaining, state="disabled", takefocus=False)
+        self.resume_remaining.pack(side="left", padx=(8, 0))
         self.stop = ttk.Button(action_bar, text="Stop After Current", style="Stop.TButton", command=self._stop, state="disabled", takefocus=False)
         self.stop.pack(side="left", padx=(8, 0))
         self.open_folder_button = ttk.Button(action_bar, text="Open Folder", command=self._open_folder, takefocus=False)
         self.open_folder_button.pack(side="right")
+        self.open_file_button = ttk.Button(action_bar, text="Open File", command=self._open_selected_file, state="disabled", takefocus=False)
+        self.open_file_button.pack(side="right", padx=(0, 8))
 
         results_card = ttk.Frame(body, style="Card.TFrame", padding=15)
         results_card.grid(row=3, column=0, sticky="nsew")
@@ -354,12 +470,14 @@ class App(tk.Tk):
         self.remove_result_button.pack(side="right", padx=(6, 0))
         self.delete_files_button = ttk.Button(results_header, text="Delete Files", style="Delete.TButton", command=self._delete_selected_files, state="disabled", takefocus=False)
         self.delete_files_button.pack(side="right", padx=(6, 0))
+        self.download_selected_button = ttk.Button(results_header, text="Download Selected", style="Quiet.TButton", command=self._download_selected, state="disabled", takefocus=False)
+        self.download_selected_button.pack(side="right", padx=(6, 0))
         self.select_all_button = ttk.Button(results_header, text="Select All", style="Quiet.TButton", command=self._select_all_results, state="disabled", takefocus=False)
         self.select_all_button.pack(side="right", padx=(6, 0))
         table_frame = ttk.Frame(results_card, style="Card.TFrame")
         table_frame.grid(row=1, column=0, sticky="nsew")
         self.table = ttk.Treeview(table_frame, columns=("title", "status", "progress"), show="headings", height=7, selectmode="extended")
-        for name, label, width in (("title", "Video / link", 520), ("status", "Status", 125), ("progress", "Progress", 85)):
+        for name, label, width in (("title", "Video / link", 560), ("status", "Status", 125), ("progress", "Progress", 85)):
             self.table.heading(name, text=label)
             self.table.column(name, width=width, minwidth=70, stretch=name == "title")
         self.table.pack(side="left", fill="both", expand=True)
@@ -367,26 +485,32 @@ class App(tk.Tk):
         table_scroll.pack(side="right", fill="y")
         self.table.configure(yscrollcommand=table_scroll.set)
         self.table.bind("<<TreeviewSelect>>", self._select)
-        self.table.bind("<Double-1>", self._open_selected_folder)
+        self.table.bind("<Double-1>", self._open_selected_file_or_folder)
         self.table.bind("<Button-3>", self._show_result_menu)
         self.table.bind("<Control-a>", self._select_all_results)
+        self.table.bind("<Control-r>", self._download_selected_event)
+        self.table.bind("<Delete>", self._remove_selected_event)
+        self.table.bind("<Return>", self._open_selected_file_event)
         progress_frame = ttk.Frame(results_card, style="Card.TFrame")
         progress_frame.grid(row=2, column=0, sticky="ew", pady=(12, 0))
         progress_frame.columnconfigure(0, weight=1)
         ttk.Label(progress_frame, textvariable=self.summary, style="Summary.TLabel").grid(row=0, column=0, sticky="w")
         self.progress = ttk.Progressbar(progress_frame, mode="determinate")
         self.progress.grid(row=1, column=0, sticky="ew", pady=(7, 7))
-        self.detail_label = ttk.Label(progress_frame, textvariable=self.detail, style="Muted.TLabel", wraplength=860)
+        self.detail_label = ttk.Label(progress_frame, textvariable=self.detail, style="Muted.TLabel", wraplength=920)
         self.detail_label.grid(row=2, column=0, sticky="ew")
 
         self.input_menu = tk.Menu(self, tearoff=False)
-        self.input_menu.add_command(label="Paste", command=lambda: self.input.event_generate("<<Paste>>"))
+        self.input_menu.add_command(label="Paste", command=self._paste_links)
         self.input_menu.add_command(label="Copy", command=lambda: self.input.event_generate("<<Copy>>"))
         self.input_menu.add_command(label="Cut", command=lambda: self.input.event_generate("<<Cut>>"))
         self.input_menu.add_separator()
         self.input_menu.add_command(label="Clear Links", command=self._clear_links)
         self.result_menu = tk.Menu(self, tearoff=False)
+        self.result_menu.add_command(label="Open File", command=self._open_selected_file)
         self.result_menu.add_command(label="Open Folder", command=self._open_selected_folder)
+        self.result_menu.add_command(label="Download Selected", command=self._download_selected)
+        self.result_menu.add_separator()
         self.result_menu.add_command(label="Copy Link(s)", command=self._copy_selected_link)
         self.result_menu.add_command(label="Copy Details", command=self._copy_selected_detail)
         self.result_menu.add_separator()
@@ -410,6 +534,10 @@ class App(tk.Tk):
                 menu.configure(bg=p["card"], fg=p["text"], activebackground=p["selection"], activeforeground=p["text"], selectcolor=p["primary"])
             except tk.TclError:
                 pass
+        self.table.tag_configure("Queued", foreground=p["muted"])
+        self.table.tag_configure("Starting", foreground=p["primary"])
+        self.table.tag_configure("Downloading", foreground=p["primary"])
+        self.table.tag_configure("Processing", foreground=p["warning"])
         self.table.tag_configure("Completed", foreground=p["success"], background=p["success_bg"])
         self.table.tag_configure("Failed", foreground=p["danger"], background=p["danger_bg"])
         self.table.tag_configure("Stopped", foreground=p["muted"])
@@ -431,6 +559,19 @@ class App(tk.Tk):
             self._start()
         return "break"
 
+    def _paste_links(self):
+        if self.busy:
+            return
+        try:
+            text = self.clipboard_get()
+        except tk.TclError:
+            return
+        if text:
+            if self.input.get("1.0", "end-1c").strip():
+                self.input.insert("end", "\n")
+            self.input.insert("end", text.strip())
+            self.input.focus_set()
+
     def _show_input_menu(self, event):
         if not self.busy:
             self.input_menu.tk_popup(event.x_root, event.y_root)
@@ -440,6 +581,7 @@ class App(tk.Tk):
         if iid:
             if iid not in self.table.selection():
                 self.table.selection_set(iid)
+            self._select()
             self.result_menu.tk_popup(event.x_root, event.y_root)
 
     def _browse(self):
@@ -448,18 +590,30 @@ class App(tk.Tk):
             self.destination.set(folder)
             self._save()
 
-    def _save(self):
-        try:
-            save_settings({"destination": self.destination.get(), "mode": self._mode_key(),
-                "clear_links_on_start": self.clear_links_on_start.get(),
-                "clear_results_on_start": self.clear_results_on_start.get(),
-                "appearance": self.appearance.get(), "accent": self.accent.get(),
-                "window_size": f"{self.winfo_width()}x{self.winfo_height()}"})
-        except OSError:
-            self.summary.set("Preferences could not be saved. Downloads can still continue.")
-
     def _mode_key(self):
         return next(key for key, value in MODES.items() if value == self.mode.get())
+
+    def _conflict_key(self):
+        return next(key for key, value in CONFLICTS.items() if value == self.conflict.get())
+
+    def _save(self):
+        try:
+            save_settings({
+                "destination": self.destination.get(),
+                "mode": self._mode_key(),
+                "playlist": self.playlist.get(),
+                "conflict": self._conflict_key(),
+                "clear_links_on_start": self.clear_links_on_start.get(),
+                "clear_results_on_start": self.clear_results_on_start.get(),
+                "completion_alert": self.completion_alert.get(),
+                "history_limit": self.history_limit.get(),
+                "appearance": self.appearance.get(),
+                "accent": self.accent.get(),
+                "window_size": f"{self.winfo_width()}x{self.winfo_height()}",
+            })
+            self._save_history()
+        except OSError:
+            self.summary.set("Preferences could not be saved. Downloads can still continue.")
 
     def _clear_links(self):
         if not self.busy:
@@ -472,14 +626,19 @@ class App(tk.Tk):
         for row in self.table.get_children():
             self.table.delete(row)
         self.results = []
-        self.details.clear(); self.row_urls.clear(); self.row_destinations.clear(); self.row_files.clear()
-        self.row_ids = {}; self.finished = 0
+        self.details.clear()
+        self.row_urls.clear()
+        self.row_destinations.clear()
+        self.row_files.clear()
+        self.row_history_ids.clear()
+        self.row_ids = {}
+        self.finished = 0
         self.progress.configure(value=0, maximum=1)
         self.retry.configure(state="disabled")
         self.detail.set("Select a download to see its details.")
         self._update_result_controls()
         if update_message:
-            self.summary.set("Results cleared")
+            self.summary.set("Results cleared · history was kept")
 
     def _remove_selected_result(self):
         if self.busy:
@@ -488,10 +647,19 @@ class App(tk.Tk):
         if not selection:
             return
         for iid in selection:
-            if self.table.exists(iid): self.table.delete(iid)
-            self.details.pop(iid, None); self.row_urls.pop(iid, None); self.row_destinations.pop(iid, None); self.row_files.pop(iid, None)
+            if self.table.exists(iid):
+                self.table.delete(iid)
+            self.details.pop(iid, None)
+            self.row_urls.pop(iid, None)
+            self.row_destinations.pop(iid, None)
+            self.row_files.pop(iid, None)
+            self.row_history_ids.pop(iid, None)
         self.detail.set("Select a download to see its details.")
         self._update_result_controls()
+
+    def _remove_selected_event(self, _event=None):
+        self._remove_selected_result()
+        return "break"
 
     def _selected_iids(self):
         return tuple(self.table.selection())
@@ -509,13 +677,57 @@ class App(tk.Tk):
             self._select()
         return "break" if _event is not None else None
 
+    def _status_urls(self, status: str) -> list[str]:
+        output = []
+        for iid in self.table.get_children():
+            values = self.table.item(iid, "values")
+            if len(values) >= 2 and values[1] == status:
+                url = self.row_urls.get(iid)
+                if url and url not in output:
+                    output.append(url)
+        return output
+
+    def _download_selected(self):
+        if self.busy:
+            return
+        urls = []
+        for iid in self._selected_iids():
+            url = self.row_urls.get(iid)
+            if url and url not in urls:
+                urls.append(url)
+        if urls:
+            self._start(urls)
+
+    def _download_selected_event(self, _event=None):
+        self._download_selected()
+        return "break"
+
+    def _retry(self):
+        failed = self._status_urls("Failed")
+        if failed:
+            self._start(failed)
+
+    def _resume_remaining(self):
+        if self.busy or not self.stopped_urls:
+            return
+        links = list(dict.fromkeys(self.stopped_urls))
+        self.stopped_urls = []
+        self._start(links)
+
     def _update_result_controls(self):
-        rows = self.table.get_children(); selection = self._selected_iids(); idle = not self.busy
+        rows = self.table.get_children()
+        selection = self._selected_iids()
+        idle = not self.busy
         self.clear_results_button.configure(state="normal" if idle and rows else "disabled")
         self.select_all_button.configure(state="normal" if idle and rows else "disabled")
         self.remove_result_button.configure(state="normal" if idle and selection else "disabled")
+        self.download_selected_button.configure(state="normal" if idle and selection else "disabled")
         can_delete = idle and any(self.row_files.get(iid) for iid in selection)
         self.delete_files_button.configure(state="normal" if can_delete else "disabled")
+        can_open_file = idle and len(selection) == 1 and any(Path(path).is_file() for path in self.row_files.get(selection[0], ()))
+        self.open_file_button.configure(state="normal" if can_open_file else "disabled")
+        self.retry.configure(state="normal" if idle and self._status_urls("Failed") else "disabled")
+        self.resume_remaining.configure(state="normal" if idle and self.stopped_urls else "disabled")
 
     def _delete_selected_files(self):
         if self.busy:
@@ -532,19 +744,27 @@ class App(tk.Tk):
             return
         if not messagebox.askyesno("Delete downloaded files?", f"Delete {len(existing)} downloaded file{'s' if len(existing) != 1 else ''} from disk?\n\nThis cannot be undone.", parent=self):
             return
-        deleted = set(); failures = []
+        deleted = set()
+        failures = []
         for path in existing:
             try:
-                path.unlink(); deleted.add(str(path.resolve()))
+                path.unlink()
+                deleted.add(str(path.resolve()))
             except OSError as error:
                 failures.append(f"{path.name}: {error}")
         for iid in selection:
-            known = self.row_files.get(iid, ()); remaining = []; changed = False
+            known = self.row_files.get(iid, ())
+            remaining = []
+            changed = False
             for raw in known:
-                try: resolved = str(Path(raw).resolve())
-                except OSError: resolved = raw
-                if resolved in deleted: changed = True
-                elif Path(raw).is_file(): remaining.append(raw)
+                try:
+                    resolved = str(Path(raw).resolve())
+                except OSError:
+                    resolved = raw
+                if resolved in deleted:
+                    changed = True
+                elif Path(raw).is_file():
+                    remaining.append(raw)
             self.row_files[iid] = tuple(remaining)
             if changed and self.table.exists(iid):
                 title, _, _ = self.table.item(iid, "values")
@@ -552,7 +772,12 @@ class App(tk.Tk):
                 tag = "Warning" if remaining else "Deleted"
                 self.table.item(iid, values=(title, status, "—"), tags=(tag,))
                 self.details[iid] = "Some downloaded files were deleted; others remain." if remaining else "Downloaded file(s) deleted from disk."
-        self._select(); self._update_result_controls()
+                history_id = self.row_history_ids.get(iid)
+                if history_id:
+                    self._history_update_by_id(history_id, status=status, detail=self.details[iid], files=tuple(remaining))
+        self._save_history()
+        self._select()
+        self._update_result_controls()
         if failures:
             messagebox.showwarning("Some files could not be deleted", "\n".join(failures[:8]), parent=self)
         else:
@@ -560,7 +785,8 @@ class App(tk.Tk):
 
     def _copy_text(self, text):
         if text:
-            self.clipboard_clear(); self.clipboard_append(str(text))
+            self.clipboard_clear()
+            self.clipboard_append(str(text))
 
     def _copy_selected_link(self):
         self._copy_text("\n".join(self.row_urls.get(iid, "") for iid in self._selected_iids() if self.row_urls.get(iid)))
@@ -568,18 +794,223 @@ class App(tk.Tk):
     def _copy_selected_detail(self):
         self._copy_text("\n\n".join(self.details.get(iid, "") for iid in self._selected_iids() if self.details.get(iid)))
 
-    def _open_selected_folder(self, _event=None):
-        iid = self._selected_iid(); self._open_path(self.row_destinations.get(iid) if iid else None)
+    def _select(self, _event=None):
+        selection = self._selected_iids()
+        if len(selection) == 1:
+            self.detail.set(self.details.get(selection[0], "Waiting to download."))
+        elif selection:
+            tracked = sum(bool(self.row_files.get(iid)) for iid in selection)
+            self.detail.set(f"{len(selection)} results selected · {tracked} with tracked downloaded files")
+        else:
+            self.detail.set("Select a download to see its details.")
+        self._update_result_controls()
 
-    def _open_path(self, folder):
-        if not folder or not Path(folder).expanduser().is_dir():
-            messagebox.showinfo("Open folder", "Choose an existing folder or start a download first.", parent=self); return
-        folder = Path(folder).expanduser()
+    def _open_selected_folder(self, _event=None):
+        iid = self._selected_iid()
+        self._open_path(self.row_destinations.get(iid) if iid else None)
+
+    def _open_selected_file(self):
+        iid = self._selected_iid()
+        if not iid:
+            return
+        for raw in self.row_files.get(iid, ()):
+            path = Path(raw)
+            if path.is_file():
+                self._open_path(path, file_ok=True)
+                return
+        messagebox.showinfo("Open file", "No tracked downloaded file is available for this result.", parent=self)
+
+    def _open_selected_file_event(self, _event=None):
+        self._open_selected_file()
+        return "break"
+
+    def _open_selected_file_or_folder(self, _event=None):
+        iid = self._selected_iid()
+        if iid and any(Path(path).is_file() for path in self.row_files.get(iid, ())):
+            self._open_selected_file()
+        else:
+            self._open_selected_folder()
+
+    def _open_path(self, target, file_ok=False):
+        if not target:
+            messagebox.showinfo("Open", "Choose an existing folder or completed download first.", parent=self)
+            return
+        path = Path(target).expanduser()
+        valid = path.is_file() if file_ok else path.is_dir()
+        if not valid:
+            messagebox.showinfo("Open", "The selected path is no longer available.", parent=self)
+            return
         try:
-            if sys.platform == "win32": os.startfile(str(folder))
-            else: subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+            if sys.platform == "win32":
+                os.startfile(str(path))
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
         except OSError as error:
-            messagebox.showerror("Cannot open folder", str(error), parent=self)
+            messagebox.showerror("Cannot open", str(error), parent=self)
+
+    def _open_folder(self):
+        target = self.active_destination if self.busy else Path(self.destination.get()).expanduser()
+        self._open_path(target)
+
+    def _history_limit_value(self) -> int:
+        value = self.history_limit.get()
+        return value if isinstance(value, int) and value >= 0 else 500
+
+    def _trim_history(self):
+        limit = self._history_limit_value()
+        if limit > 0 and len(self.history) > limit:
+            self.history = self.history[-limit:]
+
+    def _save_history(self):
+        self._trim_history()
+        save_history(self.history, limit=self._history_limit_value())
+
+    def _history_add_attempts(self, links: list[str], destination: Path, mode: str) -> dict[int, str]:
+        ids = {}
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        token = time.time_ns()
+        for index, url in enumerate(links):
+            entry_id = f"{token}-{index}"
+            ids[index] = entry_id
+            self.history.append({
+                "id": entry_id,
+                "timestamp": stamp,
+                "url": url,
+                "title": url,
+                "status": "Queued",
+                "detail": "Waiting to download.",
+                "destination": str(destination),
+                "mode": mode,
+                "files": [],
+            })
+        self._save_history()
+        return ids
+
+    def _history_entry(self, entry_id: str) -> dict | None:
+        for entry in reversed(self.history):
+            if entry.get("id") == entry_id:
+                return entry
+        return None
+
+    def _history_update_by_id(self, entry_id: str, **values):
+        entry = self._history_entry(entry_id)
+        if not entry:
+            return
+        for key, value in values.items():
+            if key == "files":
+                entry[key] = list(value or ())
+            elif value is not None:
+                entry[key] = value
+        entry["updated"] = datetime.now().astimezone().isoformat(timespec="seconds")
+
+    def _history_update_event(self, event: DownloadEvent):
+        entry_id = self.active_history_ids.get(event.index)
+        if not entry_id:
+            return
+        self._history_update_by_id(entry_id, status=event.status, title=event.title or None, detail=event.detail or None, files=event.files if event.files else None)
+        if event.status in {"Completed", "Failed", "Stopped", "Deleted"}:
+            self._save_history()
+
+    def _open_history(self):
+        dialog = tk.Toplevel(self)
+        dialog.title("pDrop Download History")
+        dialog.transient(self)
+        dialog.geometry("900x540")
+        dialog.minsize(760, 420)
+        self._prepare_dialog(dialog)
+        frame = ttk.Frame(dialog, padding=18)
+        frame.pack(fill="both", expand=True)
+        card = ttk.Frame(frame, style="Card.TFrame", padding=14)
+        card.pack(fill="both", expand=True)
+        card.columnconfigure(0, weight=1)
+        card.rowconfigure(1, weight=1)
+        top = ttk.Frame(card, style="Card.TFrame")
+        top.grid(row=0, column=0, sticky="ew", pady=(0, 9))
+        ttk.Label(top, text="Download History", style="CardTitle.TLabel").pack(side="left")
+        ttk.Label(top, text="saved between pDrop sessions", style="Muted.TLabel").pack(side="left", padx=(8, 0))
+        table_frame = ttk.Frame(card, style="Card.TFrame")
+        table_frame.grid(row=1, column=0, sticky="nsew")
+        table = ttk.Treeview(table_frame, columns=("date", "title", "status", "url"), show="headings", selectmode="extended")
+        for name, label, width in (("date", "Date", 145), ("title", "Title", 280), ("status", "Status", 105), ("url", "Link", 300)):
+            table.heading(name, text=label)
+            table.column(name, width=width, minwidth=80, stretch=name in {"title", "url"})
+        table.pack(side="left", fill="both", expand=True)
+        scroll = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
+        scroll.pack(side="right", fill="y")
+        table.configure(yscrollcommand=scroll.set)
+
+        def refresh():
+            for row in table.get_children():
+                table.delete(row)
+            for entry in reversed(self.history):
+                entry_id = str(entry.get("id", ""))
+                if not entry_id:
+                    continue
+                raw_date = str(entry.get("timestamp", ""))
+                display_date = raw_date.replace("T", " ")[:16]
+                table.insert("", "end", iid=entry_id, values=(display_date, entry.get("title") or entry.get("url", ""), entry.get("status", ""), entry.get("url", "")))
+            update_buttons()
+
+        def selected_entries():
+            ids = set(table.selection())
+            return [entry for entry in self.history if str(entry.get("id", "")) in ids]
+
+        def copy_links():
+            self._copy_text("\n".join(entry.get("url", "") for entry in selected_entries() if entry.get("url")))
+
+        def redownload():
+            if self.busy:
+                return
+            urls = list(dict.fromkeys(entry.get("url", "") for entry in selected_entries() if entry.get("url")))
+            if urls:
+                dialog.destroy()
+                self._start(urls)
+
+        def delete_selected():
+            ids = set(table.selection())
+            if not ids:
+                return
+            self.history = [entry for entry in self.history if str(entry.get("id", "")) not in ids]
+            self._save_history()
+            refresh()
+
+        def clear_all():
+            if not self.history:
+                return
+            if messagebox.askyesno("Clear download history?", "Remove all saved download-history entries?\n\nDownloaded files will not be deleted.", parent=dialog):
+                self.history.clear()
+                self._save_history()
+                refresh()
+
+        buttons = ttk.Frame(card, style="Card.TFrame")
+        buttons.grid(row=2, column=0, sticky="ew", pady=(12, 0))
+        select_all = ttk.Button(buttons, text="Select All", command=lambda: table.selection_set(table.get_children()), takefocus=False)
+        select_all.pack(side="left")
+        copy_button = ttk.Button(buttons, text="Copy Links", command=copy_links, takefocus=False)
+        copy_button.pack(side="left", padx=(6, 0))
+        redownload_button = ttk.Button(buttons, text="Download Selected", command=redownload, takefocus=False)
+        redownload_button.pack(side="left", padx=(6, 0))
+        delete_button = ttk.Button(buttons, text="Delete Selected", style="Delete.TButton", command=delete_selected, takefocus=False)
+        delete_button.pack(side="left", padx=(6, 0))
+        clear_button = ttk.Button(buttons, text="Clear All", command=clear_all, takefocus=False)
+        clear_button.pack(side="left", padx=(6, 0))
+        ttk.Button(buttons, text="Close", command=dialog.destroy, takefocus=False).pack(side="right")
+
+        def update_buttons(_event=None):
+            has_rows = bool(table.get_children())
+            selected = bool(table.selection())
+            select_all.configure(state="normal" if has_rows else "disabled")
+            copy_button.configure(state="normal" if selected else "disabled")
+            redownload_button.configure(state="normal" if selected and not self.busy else "disabled")
+            delete_button.configure(state="normal" if selected else "disabled")
+            clear_button.configure(state="normal" if has_rows else "disabled")
+
+        table.bind("<<TreeviewSelect>>", update_buttons)
+        table.bind("<Control-a>", lambda _event: (table.selection_set(table.get_children()), "break")[-1])
+        table.bind("<Delete>", lambda _event: (delete_selected(), "break")[-1])
+        refresh()
+        self._center_dialog(dialog)
+        dialog.grab_set()
 
     def _center_dialog(self, dialog):
         dialog.update_idletasks()
@@ -588,172 +1019,365 @@ class App(tk.Tk):
         dialog.geometry(f"+{x}+{y}")
 
     def _prepare_dialog(self, dialog):
-        dialog.configure(bg=self.palette["bg"]); _set_window_icon(dialog)
+        dialog.configure(bg=self.palette["bg"])
+        _set_window_icon(dialog)
 
     def _open_settings(self):
-        dialog = tk.Toplevel(self); dialog.title("pDrop Settings"); dialog.transient(self); dialog.resizable(False, False); self._prepare_dialog(dialog)
-        frame = ttk.Frame(dialog, padding=20); frame.pack(fill="both", expand=True)
+        dialog = tk.Toplevel(self)
+        dialog.title("pDrop Settings")
+        dialog.transient(self)
+        dialog.resizable(False, False)
+        self._prepare_dialog(dialog)
+        frame = ttk.Frame(dialog, padding=20)
+        frame.pack(fill="both", expand=True)
         appearance = tk.StringVar(value=APPEARANCE_CHOICES[self.appearance.get()])
         accent = tk.StringVar(value=ACCENT_CHOICES[self.accent.get()])
-        clear_links = tk.BooleanVar(value=self.clear_links_on_start.get()); clear_results = tk.BooleanVar(value=self.clear_results_on_start.get())
-        general = ttk.Frame(frame, style="Card.TFrame", padding=14); general.pack(fill="x", pady=(0, 10))
+        conflict = tk.StringVar(value=self.conflict.get())
+        playlist = tk.BooleanVar(value=self.playlist.get())
+        clear_links = tk.BooleanVar(value=self.clear_links_on_start.get())
+        clear_results = tk.BooleanVar(value=self.clear_results_on_start.get())
+        completion_alert = tk.BooleanVar(value=self.completion_alert.get())
+        current_limit = self.history_limit.get()
+        history_limit_label = next((label for label, value in HISTORY_LIMIT_CHOICES.items() if value == current_limit), "500 entries")
+        history_limit = tk.StringVar(value=history_limit_label)
+        general = ttk.Frame(frame, style="Card.TFrame", padding=14)
+        general.pack(fill="x", pady=(0, 10))
         ttk.Label(general, text="Appearance", style="CardTitle.TLabel").pack(anchor="w")
         ttk.Label(general, text="System follows Windows light/dark. Clam keeps the original beta look.", style="Muted.TLabel").pack(anchor="w", pady=(2, 8))
-        appearance_row = ttk.Frame(general, style="Card.TFrame"); appearance_row.pack(fill="x", pady=(0, 7))
-        ttk.Label(appearance_row, text="Mode", style="Card.TLabel", width=12).pack(side="left")
-        ttk.Combobox(appearance_row, textvariable=appearance, values=list(APPEARANCE_CHOICES.values()), state="readonly", width=24).pack(side="left")
-        accent_row = ttk.Frame(general, style="Card.TFrame"); accent_row.pack(fill="x")
-        ttk.Label(accent_row, text="Accent", style="Card.TLabel", width=12).pack(side="left")
-        ttk.Combobox(accent_row, textvariable=accent, values=list(ACCENT_CHOICES.values()), state="readonly", width=24).pack(side="left")
-        downloads = ttk.Frame(frame, style="Card.TFrame", padding=14); downloads.pack(fill="x")
-        ttk.Label(downloads, text="Download cleanup", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 7))
+        appearance_row = ttk.Frame(general, style="Card.TFrame")
+        appearance_row.pack(fill="x", pady=(0, 7))
+        ttk.Label(appearance_row, text="Mode", style="Card.TLabel", width=14).pack(side="left")
+        ttk.Combobox(appearance_row, textvariable=appearance, values=list(APPEARANCE_CHOICES.values()), state="readonly", width=26).pack(side="left")
+        accent_row = ttk.Frame(general, style="Card.TFrame")
+        accent_row.pack(fill="x")
+        ttk.Label(accent_row, text="Accent", style="Card.TLabel", width=14).pack(side="left")
+        ttk.Combobox(accent_row, textvariable=accent, values=list(ACCENT_CHOICES.values()), state="readonly", width=26).pack(side="left")
+        downloads = ttk.Frame(frame, style="Card.TFrame", padding=14)
+        downloads.pack(fill="x", pady=(0, 10))
+        ttk.Label(downloads, text="Downloads", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 7))
+        conflict_row = ttk.Frame(downloads, style="Card.TFrame")
+        conflict_row.pack(fill="x", pady=(0, 5))
+        ttk.Label(conflict_row, text="Existing files", style="Card.TLabel", width=14).pack(side="left")
+        ttk.Combobox(conflict_row, textvariable=conflict, values=list(CONFLICTS.values()), state="readonly", width=26).pack(side="left")
+        ttk.Checkbutton(downloads, text="Download playlists / multi-video pages", variable=playlist).pack(anchor="w", pady=3)
         ttk.Checkbutton(downloads, text="Clear pasted links when a download starts", variable=clear_links).pack(anchor="w", pady=3)
         ttk.Checkbutton(downloads, text="Clear previous results when a new download starts", variable=clear_results).pack(anchor="w", pady=3)
-        buttons = ttk.Frame(frame); buttons.pack(fill="x", pady=(14, 0))
+        ttk.Checkbutton(downloads, text="Play a completion alert when a queue finishes", variable=completion_alert).pack(anchor="w", pady=3)
+        history_card = ttk.Frame(frame, style="Card.TFrame", padding=14)
+        history_card.pack(fill="x")
+        ttk.Label(history_card, text="History", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 7))
+        history_row = ttk.Frame(history_card, style="Card.TFrame")
+        history_row.pack(fill="x")
+        ttk.Label(history_row, text="Keep", style="Card.TLabel", width=14).pack(side="left")
+        ttk.Combobox(history_row, textvariable=history_limit, values=list(HISTORY_LIMIT_CHOICES), state="readonly", width=26).pack(side="left")
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", pady=(14, 0))
+
         def apply():
-            self.appearance.set({label:key for key,label in APPEARANCE_CHOICES.items()}[appearance.get()])
-            self.accent.set({label:key for key,label in ACCENT_CHOICES.items()}[accent.get()])
-            self.clear_links_on_start.set(clear_links.get()); self.clear_results_on_start.set(clear_results.get())
-            self._apply_appearance(); self._save(); dialog.destroy()
+            self.appearance.set({label: key for key, label in APPEARANCE_CHOICES.items()}[appearance.get()])
+            self.accent.set({label: key for key, label in ACCENT_CHOICES.items()}[accent.get()])
+            self.conflict.set(conflict.get())
+            self.playlist.set(playlist.get())
+            self.clear_links_on_start.set(clear_links.get())
+            self.clear_results_on_start.set(clear_results.get())
+            self.completion_alert.set(completion_alert.get())
+            self.history_limit.set(HISTORY_LIMIT_CHOICES[history_limit.get()])
+            self._trim_history()
+            self._apply_appearance()
+            self._save()
+            dialog.destroy()
+
         ttk.Button(buttons, text="Cancel", command=dialog.destroy, takefocus=False).pack(side="right")
         ttk.Button(buttons, text="Save", style="Primary.TButton", command=apply, takefocus=False).pack(side="right", padx=(0, 8))
-        dialog.bind("<Escape>", lambda _event: dialog.destroy()); self._center_dialog(dialog); dialog.grab_set()
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        self._center_dialog(dialog)
+        dialog.grab_set()
+
+    def _diagnostics_text(self) -> str:
+        try:
+            import yt_dlp
+            ytdlp_version = yt_dlp.version.__version__
+        except Exception:
+            ytdlp_version = "unavailable"
+        runtime = "not found"
+        for name in ("qjs", "deno", "node"):
+            path = find_tool(name)
+            if path:
+                runtime = f"{name}: {path}"
+                break
+        ffmpeg = find_tool("ffmpeg") or "not found"
+        ffprobe = find_tool("ffprobe") or "not found"
+        return "\n".join([
+            f"pDrop: {__version__}",
+            f"Python: {sys.version.split()[0]}",
+            f"Platform: {sys.platform}",
+            f"yt-dlp: {ytdlp_version}",
+            f"JavaScript runtime: {runtime}",
+            f"FFmpeg: {ffmpeg}",
+            f"FFprobe: {ffprobe}",
+        ])
+
+    def _check_updates(self, status_var: tk.StringVar):
+        status_var.set(f"Current: {__version__} · Checking GitHub…")
+
+        def worker():
+            try:
+                request = Request(LATEST_RELEASE_API, headers={"User-Agent": f"pDrop/{__version__}", "Accept": "application/vnd.github+json"})
+                with urlopen(request, timeout=8) as response:
+                    data = json.load(response)
+                latest = str(data.get("tag_name", "")).lstrip("v")
+                if not latest:
+                    raise ValueError("No release tag returned.")
+                if _version_tuple(latest) > _version_tuple(__version__):
+                    message = f"Current: {__version__} · Latest: {latest} · Update available"
+                else:
+                    message = f"Current: {__version__} · Latest: {latest} · Up to date"
+            except Exception:
+                message = f"Current: {__version__} · Could not query GitHub automatically; open Releases to check manually."
+            self.after(0, lambda: status_var.set(message))
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _open_about(self):
-        dialog = tk.Toplevel(self); dialog.title("About pDrop"); dialog.transient(self); dialog.resizable(False, False); self._prepare_dialog(dialog)
-        frame = ttk.Frame(dialog, padding=22); frame.pack(fill="both", expand=True)
-        card = ttk.Frame(frame, style="Card.TFrame", padding=18); card.pack(fill="both", expand=True)
+        dialog = tk.Toplevel(self)
+        dialog.title("About pDrop")
+        dialog.transient(self)
+        dialog.resizable(False, False)
+        self._prepare_dialog(dialog)
+        frame = ttk.Frame(dialog, padding=22)
+        frame.pack(fill="both", expand=True)
+        card = ttk.Frame(frame, style="Card.TFrame", padding=18)
+        card.pack(fill="both", expand=True)
         ttk.Label(card, text="pDrop", style="CardTitle.TLabel", font=("Segoe UI", 18, "bold")).pack(anchor="w")
         ttk.Label(card, text=f"Version {__version__}", style="Muted.TLabel").pack(anchor="w", pady=(2, 10))
-        ttk.Label(card, text="A lightweight desktop GUI for downloading video and audio with yt-dlp.", style="Card.TLabel", wraplength=420).pack(anchor="w")
-        actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill="x", pady=(14, 0))
-        ttk.Button(actions, text="Check for Updates", style="Primary.TButton", command=lambda: webbrowser.open(RELEASES_URL), takefocus=False).pack(side="left")
+        ttk.Label(card, text="A lightweight desktop GUI for downloading video and audio with yt-dlp.", style="Card.TLabel", wraplength=500).pack(anchor="w")
+        update_status = tk.StringVar(value=f"Current: {__version__} · Latest: not checked")
+        ttk.Label(card, textvariable=update_status, style="Muted.TLabel", wraplength=500).pack(anchor="w", pady=(10, 0))
+        diagnostics = self._diagnostics_text()
+        diagnostics_box = tk.Text(card, height=7, width=68, wrap="none", font=("Consolas", 8), relief="flat", padx=8, pady=7)
+        diagnostics_box.insert("1.0", diagnostics)
+        diagnostics_box.configure(state="disabled")
+        diagnostics_box.pack(fill="x", pady=(12, 0))
+        actions = ttk.Frame(card, style="Card.TFrame")
+        actions.pack(fill="x", pady=(14, 0))
+        ttk.Button(actions, text="Check for Updates", style="Primary.TButton", command=lambda: self._check_updates(update_status), takefocus=False).pack(side="left")
+        ttk.Button(actions, text="Open Releases", command=lambda: webbrowser.open(RELEASES_URL), takefocus=False).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="Copy Diagnostics", command=lambda: self._copy_text(diagnostics), takefocus=False).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="GitHub", command=lambda: webbrowser.open(REPOSITORY_URL), takefocus=False).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Close", command=dialog.destroy, takefocus=False).pack(side="right")
-        self._center_dialog(dialog); dialog.grab_set()
+        self._center_dialog(dialog)
+        dialog.grab_set()
 
     def _start(self, links=None):
-        if self.busy: return
+        if self.busy:
+            return
         from_input = links is None
         try:
-            submitted = parse_links(self.input.get("1.0", "end")) if from_input else list(links)
-            destination = prepare_destination(Path(self.destination.get())); check_dependencies()
+            submitted = parse_links(self.input.get("1.0", "end")) if from_input else list(dict.fromkeys(links))
+            if not submitted:
+                raise ValueError("Choose at least one link to download.")
+            destination = prepare_destination(Path(self.destination.get()))
+            check_dependencies()
         except (ValueError, OSError, RuntimeError) as error:
-            messagebox.showerror("Cannot start download", str(error), parent=self); return
-        self.destination.set(str(destination)); self.active_destination = destination; self._save()
-        options = DownloadOptions(destination, self._mode_key(), self.playlist.get())
-        self.links = list(submitted); self.results = []; self.finished = 0; self.stop_event.clear(); self.stop_committed = False
-        if self.clear_results_on_start.get(): self._clear_results(update_message=False)
-        if from_input and self.clear_links_on_start.get(): self.input.delete("1.0", "end")
-        self.batch_number += 1; self.row_ids = {}
+            messagebox.showerror("Cannot start download", str(error), parent=self)
+            return
+        self.destination.set(str(destination))
+        self.active_destination = destination
+        self._save()
+        options = DownloadOptions(destination=destination, mode=self._mode_key(), playlist=self.playlist.get(), conflict=self._conflict_key())
+        self.links = list(submitted)
+        self.stopped_urls = [url for url in self.stopped_urls if url not in self.links]
+        self.results = []
+        self.finished = 0
+        self.stop_event.clear()
+        self.stop_committed = False
+        if self.clear_results_on_start.get():
+            self._clear_results(update_message=False)
+        if from_input and self.clear_links_on_start.get():
+            self.input.delete("1.0", "end")
+        self.batch_number += 1
+        self.row_ids = {}
+        self.active_history_ids = self._history_add_attempts(self.links, destination, options.mode)
         for index, url in enumerate(self.links):
-            iid = f"{self.batch_number}:{index}"; self.row_ids[index] = iid; self.row_urls[iid] = url; self.row_destinations[iid] = str(destination); self.row_files[iid] = ()
-            self.table.insert("", "end", iid=iid, values=(url, "Queued", "—"))
-        self.progress.configure(value=0, maximum=len(self.links)); self.summary.set(f"0 of {len(self.links)} links finished"); self.detail.set("Connecting…")
-        self._set_busy(True); threading.Thread(target=self._work, args=(list(self.links), options), daemon=True).start()
+            iid = f"{self.batch_number}:{index}"
+            self.row_ids[index] = iid
+            self.row_urls[iid] = url
+            self.row_destinations[iid] = str(destination)
+            self.row_files[iid] = ()
+            self.row_history_ids[iid] = self.active_history_ids[index]
+            self.table.insert("", "end", iid=iid, values=(url, "Queued", "—"), tags=("Queued",))
+        self.progress.configure(value=0, maximum=max(1, len(self.links)))
+        self.summary.set(f"0 of {len(self.links)} links finished")
+        self.detail.set("Connecting…")
+        self._set_busy(True)
+        threading.Thread(target=self._work, args=(list(self.links), options), daemon=True).start()
 
     def _work(self, links, options):
-        try: self.events.put(("done", DownloadQueue(options, self.events.put, self.stop_event).run(links)))
-        except Exception as error: self.events.put(("fatal", str(error)))
+        try:
+            results = DownloadQueue(options, self.events.put, self.stop_event).run(links)
+            self.events.put(("done", results))
+        except Exception as error:
+            self.events.put(("fatal", str(error)))
 
     def _set_busy(self, busy):
-        self.busy = busy; state = "disabled" if busy else "normal"
-        for widget in (self.download, self.browse, self.folder_entry, self.playlist_check, self.clear_links_button): widget.configure(state=state)
-        self.input.configure(state=state); self.mode_picker.configure(state="disabled" if busy else "readonly")
-        self.retry.configure(state="normal" if not busy and any(r.status == "Failed" for r in self.results) else "disabled")
-        self._update_stop_button(); self._update_result_controls()
+        self.busy = busy
+        state = "disabled" if busy else "normal"
+        for widget in (self.download, self.browse, self.folder_entry, self.playlist_check, self.clear_links_button, self.paste_button):
+            widget.configure(state=state)
+        self.input.configure(state=state)
+        self.mode_picker.configure(state="disabled" if busy else "readonly")
+        self._update_stop_button()
+        self._update_result_controls()
 
     def _queue_has_next(self):
         return self.busy and (len(self.links) - self.finished) > 1
 
     def _update_stop_button(self):
-        if not hasattr(self, "stop"): return
+        if not hasattr(self, "stop"):
+            return
         if not self.busy:
-            self.stop.configure(text="Stop After Current", style="Stop.TButton", state="disabled"); return
+            self.stop.configure(text="Stop After Current", style="Stop.TButton", state="disabled")
+            return
         if self.stop_event.is_set():
-            if self.stop_committed or self.closing: self.stop.configure(text="Stopping Queue…", style="Stop.TButton", state="disabled")
-            else: self.stop.configure(text="Resume Queue", style="StopArmed.TButton", state="normal")
+            if self.stop_committed or self.closing:
+                self.stop.configure(text="Stopping Queue…", style="Stop.TButton", state="disabled")
+            else:
+                self.stop.configure(text="Resume Queue", style="StopArmed.TButton", state="normal")
             return
         self.stop.configure(text="Stop After Current", style="Stop.TButton", state="normal" if self._queue_has_next() else "disabled")
 
     def _poll(self):
         for _ in range(200):
-            try: event = self.events.get_nowait()
-            except queue.Empty: break
-            if isinstance(event, DownloadEvent): self._handle_event(event)
+            try:
+                event = self.events.get_nowait()
+            except queue.Empty:
+                break
+            if isinstance(event, DownloadEvent):
+                self._handle_event(event)
             elif event[0] == "done":
                 self.results = event[1]
                 for index, result in enumerate(self.results):
                     iid = self.row_ids.get(index)
-                    if iid and result.files: self.row_files[iid] = result.files
-                completed = sum(r.status == "Completed" for r in self.results); failed = sum(r.status == "Failed" for r in self.results); stopped = sum(r.status == "Stopped" for r in self.results)
+                    if iid and result.files:
+                        self.row_files[iid] = result.files
+                    history_id = self.active_history_ids.get(index)
+                    if history_id:
+                        self._history_update_by_id(history_id, status=result.status, title=result.title or result.url, detail=result.detail, files=result.files)
+                completed = sum(r.status == "Completed" for r in self.results)
+                failed = sum(r.status == "Failed" for r in self.results)
+                stopped = sum(r.status == "Stopped" for r in self.results)
+                newly_stopped = [r.url for r in self.results if r.status == "Stopped"]
+                self.stopped_urls = list(dict.fromkeys(self.stopped_urls + newly_stopped))
                 self.summary.set(f"Finished · {completed} completed · {failed} failed · {stopped} stopped")
-                self.stop_event.clear(); self.stop_committed = False; self._set_busy(False)
-                if self.closing: self.destroy(); return
+                self.stop_event.clear()
+                self.stop_committed = False
+                self._save_history()
+                self._set_busy(False)
+                self._notify_completion(failed, stopped)
+                if self.closing:
+                    self.destroy()
+                    return
             else:
-                self.stop_event.clear(); self.stop_committed = False; self._set_busy(False); messagebox.showerror("Download error", event[1], parent=self)
+                self.stop_event.clear()
+                self.stop_committed = False
+                self._set_busy(False)
+                messagebox.showerror("Download error", event[1], parent=self)
         self.after(80, self._poll)
 
-    def _handle_event(self, event):
+    def _handle_event(self, event: DownloadEvent):
         iid = self.row_ids.get(event.index)
-        if iid is None or not self.table.exists(iid): return
-        if event.detail: self.details[iid] = event.detail; self.detail.set(event.detail)
-        if event.files: self.row_files[iid] = event.files
-        if event.status == "Warning": self.table.item(iid, tags=("Warning",)); return
-        title, _, _ = self.table.item(iid, "values"); percent = f"{event.percent:.0f}%" if event.percent is not None else "—"
+        if iid is None or not self.table.exists(iid):
+            return
+        self._history_update_event(event)
+        if event.detail:
+            self.details[iid] = event.detail
+            self.detail.set(event.detail)
+        if event.files:
+            self.row_files[iid] = event.files
+        if event.status == "Warning":
+            self.table.item(iid, tags=("Warning",))
+            return
+        title, _, _ = self.table.item(iid, "values")
+        percent = f"{event.percent:.0f}%" if event.percent is not None else "—"
         self.table.item(iid, values=(event.title or title, event.status, percent), tags=(event.status,))
         if event.status in {"Completed", "Failed", "Stopped"}:
-            if event.status == "Stopped": self.stop_committed = True
-            self.finished += 1; self.progress.configure(value=self.finished); self.summary.set(f"{self.finished} of {len(self.links)} links finished"); self._update_stop_button()
+            if event.status == "Stopped":
+                self.stop_committed = True
+            self.finished += 1
+            self.progress.configure(value=self.finished)
+            self.summary.set(f"{self.finished} of {len(self.links)} links finished")
+            self._update_stop_button()
         self._update_result_controls()
-
-    def _select(self, _event=None):
-        selection = self._selected_iids()
-        if len(selection) == 1: self.detail.set(self.details.get(selection[0], "Waiting to download."))
-        elif selection: self.detail.set(f"{len(selection)} results selected · {sum(bool(self.row_files.get(iid)) for iid in selection)} with tracked downloaded files")
-        else: self.detail.set("Select a download to see its details.")
-        self._update_result_controls()
-
-    def _retry(self):
-        failed = [result.url for result in self.results if result.status == "Failed"]
-        if failed: self._start(failed)
 
     def _stop(self):
-        if not self.busy or self.stop_committed: return
-        if self.stop_event.is_set(): self.stop_event.clear(); self.summary.set("Queue resumed · the next link will continue normally")
-        elif self._queue_has_next(): self.stop_event.set(); self.summary.set("Stop requested · current link will finish, then the queue will stop")
+        if not self.busy or self.stop_committed:
+            return
+        if self.stop_event.is_set():
+            self.stop_event.clear()
+            self.summary.set("Queue resumed · the next link will continue normally")
+        elif self._queue_has_next():
+            self.stop_event.set()
+            self.summary.set("Stop requested · current link will finish, then the queue will stop")
         self._update_stop_button()
 
     def _request_stop(self):
-        if self.busy: self.stop_event.set(); self.summary.set("Stopping after the current link finishes…"); self._update_stop_button()
+        if self.busy:
+            self.stop_event.set()
+            self.summary.set("Stopping after the current link finishes…")
+            self._update_stop_button()
 
-    def _open_folder(self):
-        self._open_path(self.active_destination if self.busy else Path(self.destination.get()).expanduser())
+    def _notify_completion(self, failed: int, stopped: int):
+        if not self.completion_alert.get() or self.closing:
+            return
+        try:
+            if sys.platform == "win32":
+                import winsound
+                sound = winsound.MB_ICONEXCLAMATION if failed or stopped else winsound.MB_ICONASTERISK
+                winsound.MessageBeep(sound)
+            else:
+                self.bell()
+        except Exception:
+            pass
 
     def _close(self):
         if self.busy:
-            if messagebox.askyesno("Finish before closing?", "Finish the current link, stop the remaining queue, then close pDrop?", parent=self): self.closing = True; self._request_stop()
+            if messagebox.askyesno("Finish before closing?", "Finish the current link, stop the remaining queue, then close pDrop?", parent=self):
+                self.closing = True
+                self._request_stop()
             return
-        self._save(); self.destroy()
+        self._save()
+        self.destroy()
 
 
 def self_test(report: Path) -> int:
     outcome = {"version": __version__, "ok": False}
     try:
-        check_dependencies(); import yt_dlp; import yt_dlp_ejs
+        check_dependencies()
+        import yt_dlp
+        import yt_dlp_ejs
         from yt_dlp.extractor import gen_extractor_classes
-        outcome["extractors"] = len(gen_extractor_classes()); outcome["yt_dlp"] = yt_dlp.version.__version__
+        outcome["extractors"] = len(gen_extractor_classes())
+        outcome["yt_dlp"] = yt_dlp.version.__version__
         for name in ("ffmpeg", "ffprobe"):
             executable = find_tool(name)
-            if not executable: raise RuntimeError(f"Missing bundled {name}")
-            result = subprocess.run([executable, "-version"], capture_output=True, text=True, timeout=30, check=True); outcome[name] = result.stdout.splitlines()[0]
+            if not executable:
+                raise RuntimeError(f"Missing bundled {name}")
+            result = subprocess.run([executable, "-version"], capture_output=True, text=True, timeout=30, check=True)
+            outcome[name] = result.stdout.splitlines()[0]
         js_runtime = find_tool("qjs") or find_tool("deno")
-        if not js_runtime: raise RuntimeError("Missing bundled JavaScript runtime")
+        if not js_runtime:
+            raise RuntimeError("Missing bundled JavaScript runtime")
         icon = resource_path("assets", "pDrop.ico")
-        if not icon.is_file(): raise RuntimeError("Missing bundled pDrop icon")
+        if not icon.is_file():
+            raise RuntimeError("Missing bundled pDrop icon")
         outcome["icon"] = icon.name
-        window = App(); window.withdraw(); window.update(); window.destroy(); outcome["ok"] = True
-    except Exception as error: outcome["error"] = str(error)
+        window = App()
+        window.withdraw()
+        window.update()
+        window.destroy()
+        outcome["ok"] = True
+    except Exception as error:
+        outcome["error"] = str(error)
     report.write_text(json.dumps(outcome, indent=2), encoding="utf-8")
     return 0 if outcome["ok"] else 1
 
@@ -763,8 +1387,10 @@ def main():
     parser.add_argument("--version", action="version", version=f"pDrop {__version__}")
     parser.add_argument("--self-test", type=Path, metavar="REPORT_JSON", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.self_test: return self_test(args.self_test)
-    App().mainloop(); return 0
+    if args.self_test:
+        return self_test(args.self_test)
+    App().mainloop()
+    return 0
 
 
 if __name__ == "__main__":
