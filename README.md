@@ -84,21 +84,6 @@ New or unsigned Windows executables may show a Microsoft Defender SmartScreen wa
 
 ## Project files
 
-pDrop/ 
-├── pDrop.py 
-├── downloader.py 
-├── settings.py 
-├── version.py 
-├── build_windows.py 
-│ 
-├── requirements/ 
-│ 	├── conda-requirements.yml 
-│ 	└── pip-requirements.txt 
-│ 
-└── .github/ 
-	└── workflows/ 
-		└── build.yml
-		
 | File | Purpose |
 |---|---|
 | `pDrop.py` | Tkinter GUI, desktop entry point, themes, dialogs, and worker event handling |
