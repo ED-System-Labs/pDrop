@@ -91,6 +91,10 @@ def main():
             raise SystemExit(f"{name} must come from the active Conda environment, not {path}.")
         tools[name] = path
 
+    icon = ROOT / "assets" / "pDrop.ico"
+    if not icon.is_file():
+        raise SystemExit(f"Missing application icon: {icon}")
+
     metadata = ROOT / "build" / "release-metadata"
     shutil.rmtree(metadata, ignore_errors=True)
     metadata.mkdir(parents=True)
@@ -103,6 +107,7 @@ def main():
         "--noconfirm", "--clean", "--onefile", "--windowed",
         "--optimize", "2",
         "--name", "pDrop",
+        "--icon", str(icon),
         "--version-file", str(version_resource),
         "--collect-submodules", "yt_dlp",
         "--collect-data", "yt_dlp",
@@ -116,6 +121,7 @@ def main():
         "--exclude-module", "tkinter.test",
         "--add-data", f"{ROOT / 'LICENSE'}:.",
         "--add-data", f"{ROOT / 'THIRD_PARTY_NOTICES.md'}:.",
+        "--add-data", f"{icon}:assets",
     ]
     for path in tools.values():
         command.extend(["--add-binary", f"{path}:."])
