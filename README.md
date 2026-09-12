@@ -1,9 +1,9 @@
-<h1>
-  pDrop
-  <a href="https://github.com/ED-System-Labs/pDrop/releases">
-    <img align="center" src="https://img.shields.io/badge/Download-pDrop-2867E8?style=for-the-badge&logo=github&logoColor=white" alt="Download pDrop">
-  </a>
-</h1>
+<div align="center">
+
+[![Download pDrop](https://img.shields.io/badge/Download-pDrop-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases)
+
+</div>
+
 # pDrop
 
 **Drop links. Download videos and audio.**
