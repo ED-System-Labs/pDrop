@@ -24,6 +24,16 @@ The Windows release is a portable single executable: no installation, separate r
 - View richer live progress, open downloaded files, paste links with one click, and configure existing-file behavior and completion alerts.
 - Check for updates manually and copy diagnostics from About.
 
+## Experimental 0.5.0 branch
+
+This branch builds on 0.4.0 and is not a published release. New experimental features include searchable download results and history, TXT link import/export, optional history recording, maximum video resolution, MP3 bitrate, MP4 preference, and caption-language settings. Settings are grouped into tabs. Existing output preferences and history files remain compatible.
+
+- Result filters only change what is visible. **Clear Results** clears all session rows, and **Retry Failed** includes hidden failed rows.
+- History export writes selected links, or the visible search results when nothing is selected, to a text file. URLs may contain private information.
+- Disabling history recording stops recording new attempts without deleting earlier history. Clear All removes old records.
+- Video quality limits are maximums, not guarantees. Prefer MP4 allows fallback to other formats. Captions must be available in the selected language; automatic retains the existing default behavior.
+- On an unexpected queue error, unfinished jobs can be resumed. Caption conversion has a timeout and removes repeated rolling caption lines.
+
 ## Using pDrop
 
 1. Paste one or more links, one per line, or use **Paste**.

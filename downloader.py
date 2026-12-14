@@ -35,12 +35,24 @@ class DownloadOptions:
     mode: str = "video"
     playlist: bool = False
     conflict: str = "skip"
+    video_height: int = 0
+    mp3_bitrate: int = 192
+    video_container: str = "mkv"
+    caption_language: str = "auto"
 
     def __post_init__(self):
         if self.mode not in MODES:
             raise ValueError("Choose a supported output mode.")
         if self.conflict not in CONFLICTS:
             raise ValueError("Choose a supported existing-file behavior.")
+        if self.video_height not in (0, 2160, 1440, 1080, 720, 480, 360):
+            raise ValueError("Choose a supported video quality limit.")
+        if self.mp3_bitrate not in (128, 160, 192, 256, 320):
+            raise ValueError("Choose a supported MP3 bitrate.")
+        if self.video_container not in ("mkv", "mp4"):
+            raise ValueError("Choose MKV or MP4 preference.")
+        if self.caption_language not in ("auto", "en", "es", "fr", "de", "ja", "ko", "pt"):
+            raise ValueError("Choose a supported caption language.")
 
 
 @dataclass(frozen=True)
@@ -192,15 +204,21 @@ def make_ydl_options(
     if options.mode == "txt":
         parameters.update(skip_download=True, writesubtitles=True, writeautomaticsub=True,
                           subtitlesformat="vtt/srt/best")
+        if options.caption_language != "auto":
+            parameters["subtitleslangs"] = [options.caption_language]
     elif options.mode == "video":
-        parameters.update(format="bv*+ba/b", merge_output_format="mkv")
+        limit = f"[height<={options.video_height}]" if options.video_height else ""
+        best = f"bv*{limit}+ba/b{limit}"
+        if options.video_container == "mp4":
+            best = f"bv*[ext=mp4]{limit}+ba[ext=m4a]/b[ext=mp4]{limit}/" + best
+        parameters.update(format=best, merge_output_format="mp4/mkv" if options.video_container == "mp4" else "mkv")
     else:
         parameters["format"] = "ba/b"
         parameters["postprocessors"] = [
             {
                 "key": "FFmpegExtractAudio",
                 "preferredcodec": "mp3" if options.mode == "mp3" else "best",
-                "preferredquality": "192",
+                "preferredquality": str(options.mp3_bitrate) if options.mode == "mp3" else "192",
             }
         ]
     return parameters
@@ -273,9 +291,12 @@ def _caption_tracks(info):
 
 def _transcript_text(caption: Path) -> str:
     # FFmpeg handles VTT, SRT, TTML and other supported text subtitle formats.
-    result = subprocess.run([find_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", str(caption),
-                             "-f", "srt", "pipe:1"], capture_output=True, check=False,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    try:
+        result = subprocess.run([find_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", str(caption),
+                                 "-f", "srt", "pipe:1"], capture_output=True, check=False, timeout=60,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except subprocess.TimeoutExpired as error:
+        raise ValueError("Caption conversion timed out.") from error
     if result.returncode:
         raise ValueError("Cannot convert this caption format to text.")
     lines = []
@@ -283,10 +304,12 @@ def _transcript_text(caption: Path) -> str:
         cue = block.splitlines()
         if len(cue) < 3 or "-->" not in cue[1]:
             continue
-        for raw in cue[2:]:
-            line = html.unescape(re.sub(r"<[^>]*>", "", raw)).strip()
-            if line and (not lines or line != lines[-1]):
-                lines.append(line)
+        current = [html.unescape(re.sub(r"<[^>]*>", "", raw)).strip() for raw in cue[2:]]
+        current = [line for line in current if line]
+        # Rolling captions repeat earlier lines in the next cue.
+        overlap = next((n for n in range(min(len(lines), len(current)), 0, -1)
+                        if lines[-n:] == current[:n]), 0)
+        lines.extend(current[overlap:])
     if not lines:
         raise ValueError("The captions contain no readable text.")
     return "\n".join(lines) + "\n"
@@ -315,7 +338,10 @@ def save_transcripts(info, staging: Path, options: DownloadOptions, paths: set):
         if not count:
             missing.append(title)
     if missing or not paths:
-        raise ValueError("No downloadable manual or automatic captions for: " + ", ".join(missing or ["this link"]))
+        message = "No downloadable manual or automatic captions for: " + ", ".join(missing or ["this link"])
+        if paths:
+            message = f"Saved {len(paths)} transcript(s); " + message
+        raise ValueError(message)
 
 
 class DownloadQueue:
