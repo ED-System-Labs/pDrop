@@ -1,7 +1,6 @@
 <div align="center">
 
-[![Latest release notes](https://img.shields.io/badge/Latest-release-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases/latest)
-[![Download stable ZIP](https://img.shields.io/badge/Download-stable_ZIP-18774B?style=for-the-badge)](https://github.com/ED-System-Labs/pDrop/releases/latest/download/pDrop.zip)
+[![Download pDrop](https://img.shields.io/badge/Download-pDrop-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases)
 
 </div>
 
@@ -9,15 +8,21 @@
 
 **Drop links. Download videos and audio.**
 
-A lightweight Python desktop app for downloading videos and audio from links, with batch downloads, a simple GUI, and customizable download locations.
+A lightweight desktop app for downloading video, audio, and readable caption transcripts from links. Choose one or more output formats per link, manage a download queue, and revisit past downloads without using a terminal.
 
 ## Download and run
 
 Download the newest `pDrop-<version>.zip` from [Latest Release](https://github.com/ED-System-Labs/pDrop/releases/latest), extract it once, and then open `pDrop.exe`.
 
-The blue button opens the latest release notes. Starting with 0.4.0, the green button downloads the latest stable ZIP directly. For 0.3.0, use the [direct 0.3.0 ZIP download](https://github.com/ED-System-Labs/pDrop/releases/download/0.3.0/pDrop-0.3.0.zip).
+The Windows release is a portable single executable: no installation, separate runtime files, or `_internal` folder is required. Windows is currently the only tested platform for the packaged app.
 
-Windows is the initial release target and Windows is currently the only platform the packaged app has been tested on.
+## What's new in 0.4.0
+
+- Choose video, MP3, original audio, or caption transcripts (TXT) independently for each link, including multiple outputs per link.
+- Resume stopped queues, retry failures, or download selected results again without losing the requested format.
+- Browse persistent download history, copy or re-download links, and remove entries without deleting files.
+- View richer live progress, open downloaded files, paste links with one click, and configure existing-file behavior and completion alerts.
+- Check for updates manually and copy diagnostics from About.
 
 ## Using pDrop
 
@@ -85,7 +90,7 @@ pDrop keeps a persistent history of attempted links between sessions. The Histor
 - clearing all saved history without deleting downloaded files
 - configurable history retention of 100, 500, 1,000, or unlimited entries
 
-History is stored in the normal pDrop application-data folder, separate from the portable executable.
+History is stored locally in the normal pDrop application-data folder (on Windows, `%APPDATA%\pDrop\history.json`), separate from the portable executable. Saved links can contain private information; use **Clear All** to remove the stored history.
 
 ## Appearance and settings
 
@@ -139,7 +144,8 @@ New or unsigned Windows executables may show a Microsoft Defender SmartScreen wa
 | `requirements/conda-requirements.yml` | Full Conda-compatible source/build environment |
 | `requirements/pip-requirements.txt` | Python dependencies for pip/venv-style environments |
 | `build_windows.py` | Optimized single-file Windows packaging and smoke validation |
-| `.github/workflows/build.yml` | Manual build and optional draft release |
+| `.github/workflows/build.yml` | Manual Windows build, regression checks, and optional draft release with one versioned ZIP |
+| `tests/test_queue.py` | Offline regression tests for downloads, captions, queue resumption, and history |
 
 pDrop is developed separately from pConvert. Its downloader module can be reused elsewhere without bringing along the Tkinter interface.
 
