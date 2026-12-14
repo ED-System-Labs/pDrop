@@ -14,7 +14,6 @@ import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-from urllib.request import Request, urlopen
 import webbrowser
 
 from downloader import (
@@ -34,9 +33,6 @@ from version import __version__
 
 REPOSITORY_URL = "https://github.com/ED-System-Labs/pDrop"
 RELEASES_URL = f"{REPOSITORY_URL}/releases/latest"
-LATEST_RELEASE_API = (
-    "https://api.github.com/repos/ED-System-Labs/pDrop/releases/latest"
-)
 
 APPEARANCE_CHOICES = {
     "system": "System",
@@ -185,13 +181,6 @@ def _valid_window_size(value) -> str | None:
     if 760 <= width <= 2400 and 620 <= height <= 1600:
         return f"{width}x{height}"
     return None
-
-
-def _version_tuple(value: str) -> tuple[int, ...]:
-    try:
-        return tuple(int(part) for part in value.lstrip("v").split("."))
-    except ValueError:
-        return (0,)
 
 
 class App(tk.Tk):
@@ -1140,80 +1129,23 @@ class App(tk.Tk):
         self._center_dialog(dialog)
         dialog.grab_set()
 
-    def _diagnostics_text(self) -> str:
-        try:
-            import yt_dlp
-            ytdlp_version = yt_dlp.version.__version__
-        except Exception:
-            ytdlp_version = "unavailable"
-        runtime = "not found"
-        for name in ("qjs", "deno", "node"):
-            path = find_tool(name)
-            if path:
-                runtime = f"{name}: {path}"
-                break
-        ffmpeg = find_tool("ffmpeg") or "not found"
-        ffprobe = find_tool("ffprobe") or "not found"
-        return "\n".join([
-            f"pDrop: {__version__}",
-            f"Python: {sys.version.split()[0]}",
-            f"Platform: {sys.platform}",
-            f"yt-dlp: {ytdlp_version}",
-            f"JavaScript runtime: {runtime}",
-            f"FFmpeg: {ffmpeg}",
-            f"FFprobe: {ffprobe}",
-        ])
-
-    def _check_updates(self, status_var: tk.StringVar):
-        status_var.set(f"Current: {__version__} · Checking GitHub…")
-
-        def worker():
-            try:
-                request = Request(LATEST_RELEASE_API, headers={"User-Agent": f"pDrop/{__version__}", "Accept": "application/vnd.github+json"})
-                with urlopen(request, timeout=8) as response:
-                    data = json.load(response)
-                latest = str(data.get("tag_name", "")).lstrip("v")
-                if not latest:
-                    raise ValueError("No release tag returned.")
-                if _version_tuple(latest) > _version_tuple(__version__):
-                    message = f"Current: {__version__} · Latest: {latest} · Update available"
-                else:
-                    message = f"Current: {__version__} · Latest: {latest} · Up to date"
-            except Exception:
-                message = f"Current: {__version__} · Could not query GitHub automatically; open Releases to check manually."
-            self.after(0, lambda: status_var.set(message))
-
-        threading.Thread(target=worker, daemon=True).start()
+    def _confirm_updates(self, parent):
+        if messagebox.askyesno("Check for updates?", "Open the pDrop releases page in your web browser?", parent=parent):
+            webbrowser.open(RELEASES_URL)
 
     def _open_about(self):
-        dialog = tk.Toplevel(self)
-        dialog.title("About pDrop")
-        dialog.transient(self)
-        dialog.resizable(False, False)
-        self._prepare_dialog(dialog)
-        frame = ttk.Frame(dialog, padding=22)
-        frame.pack(fill="both", expand=True)
-        card = ttk.Frame(frame, style="Card.TFrame", padding=18)
-        card.pack(fill="both", expand=True)
+        dialog = tk.Toplevel(self); dialog.title("About pDrop"); dialog.transient(self); dialog.resizable(False, False); self._prepare_dialog(dialog)
+        frame = ttk.Frame(dialog, padding=22); frame.pack(fill="both", expand=True)
+        card = ttk.Frame(frame, style="Card.TFrame", padding=18); card.pack(fill="both", expand=True)
         ttk.Label(card, text="pDrop", style="CardTitle.TLabel", font=("Segoe UI", 18, "bold")).pack(anchor="w")
         ttk.Label(card, text=f"Version {__version__}", style="Muted.TLabel").pack(anchor="w", pady=(2, 10))
-        ttk.Label(card, text="A lightweight desktop GUI for downloading video and audio with yt-dlp.", style="Card.TLabel", wraplength=500).pack(anchor="w")
-        update_status = tk.StringVar(value=f"Current: {__version__} · Latest: not checked")
-        ttk.Label(card, textvariable=update_status, style="Muted.TLabel", wraplength=500).pack(anchor="w", pady=(10, 0))
-        diagnostics = self._diagnostics_text()
-        diagnostics_box = tk.Text(card, height=7, width=68, wrap="none", font=("Consolas", 8), relief="flat", padx=8, pady=7)
-        diagnostics_box.insert("1.0", diagnostics)
-        diagnostics_box.configure(state="disabled")
-        diagnostics_box.pack(fill="x", pady=(12, 0))
-        actions = ttk.Frame(card, style="Card.TFrame")
-        actions.pack(fill="x", pady=(14, 0))
-        ttk.Button(actions, text="Check for Updates", style="Primary.TButton", command=lambda: self._check_updates(update_status), takefocus=False).pack(side="left")
-        ttk.Button(actions, text="Open Releases", command=lambda: webbrowser.open(RELEASES_URL), takefocus=False).pack(side="left", padx=(8, 0))
-        ttk.Button(actions, text="Copy Diagnostics", command=lambda: self._copy_text(diagnostics), takefocus=False).pack(side="left", padx=(8, 0))
+        ttk.Label(card, text="A lightweight desktop GUI for downloading video and audio with yt-dlp.", style="Card.TLabel", wraplength=420).pack(anchor="w")
+        actions = ttk.Frame(card, style="Card.TFrame"); actions.pack(fill="x", pady=(14, 0))
+        ttk.Button(actions, text="Check for Updates", style="Primary.TButton", command=lambda: self._confirm_updates(dialog), takefocus=False).pack(side="left")
         ttk.Button(actions, text="GitHub", command=lambda: webbrowser.open(REPOSITORY_URL), takefocus=False).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Close", command=dialog.destroy, takefocus=False).pack(side="right")
-        self._center_dialog(dialog)
-        dialog.grab_set()
+        self._center_dialog(dialog); dialog.grab_set()
+
 
     def _start(self, links=None):
         if self.busy:

@@ -22,7 +22,7 @@ The Windows release is a portable single executable: no installation, separate r
 - Resume stopped queues, retry failures, or download selected results again without losing the requested format.
 - Browse persistent download history, copy or re-download links, and remove entries without deleting files.
 - View richer live progress, open downloaded files, paste links with one click, and configure existing-file behavior and completion alerts.
-- Check for updates manually and copy diagnostics from About.
+- Check for updates from About, with confirmation before opening your browser.
 
 ## Using pDrop
 
@@ -113,14 +113,7 @@ The current window size is remembered automatically. Settings also includes opti
 
 ## About and updates
 
-The **About** dialog shows the current pDrop version and provides:
-
-- **Check for Updates** — compares the installed version with GitHub's latest published release
-- **Open Releases** — opens the latest GitHub release page for manual download
-- **Copy Diagnostics** — copies pDrop, Python, yt-dlp, JavaScript runtime, FFmpeg, and FFprobe information for troubleshooting
-- **GitHub** — opens the project repository
-
-Updates remain manual; pDrop does not replace its own executable automatically.
+The **About** dialog shows the current pDrop version and includes **Check for Updates**, **GitHub**, and **Close**. Check for Updates asks for confirmation before opening the latest release page in your browser. Updates remain manual; pDrop does not replace its executable or query GitHub automatically.
 
 ## Run from source
 
