@@ -147,11 +147,8 @@ def _system_accent() -> str:
                 r"Software\Microsoft\Windows\DWM",
             )
             value, _ = winreg.QueryValueEx(key, "ColorizationColor")
-            raw = int(value)
-            red = raw & 0xFF
-            green = (raw >> 8) & 0xFF
-            blue = (raw >> 16) & 0xFF
-            return f"#{red:02x}{green:02x}{blue:02x}"
+            # DWM ColorizationColor is ARGB; ignore alpha without swapping RGB.
+            return f"#{int(value) & 0xFFFFFF:06x}"
         except (OSError, TypeError, ValueError):
             pass
     return ACCENTS["blue"]
