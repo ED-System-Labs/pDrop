@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing version tag (e.g. 0.1.0); blank builds the selected branch commit'
+        description: 'Existing version tag (e.g. 0.4.0); blank builds the selected branch commit'
         required: false
         type: string
       draft_release:
@@ -59,6 +59,9 @@ jobs:
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
+      - name: Check queue, history and caption behavior
+        run: python -m unittest discover -s tests -v
+
       - name: Build and validate single-file app
         run: |
           python build_windows.py
@@ -94,6 +97,7 @@ jobs:
         run: |
           cd release
           zip -9 "pDrop-$APP_VERSION.zip" pDrop.exe
+          cp "pDrop-$APP_VERSION.zip" pDrop.zip
 
       - name: Create a new draft release
         env:
@@ -106,5 +110,5 @@ jobs:
             echo 'A release already exists for this tag; it will not be changed.' >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" "release/pDrop-$APP_VERSION.zip" --verify-tag --draft \
+          gh release create "$RELEASE_TAG" "release/pDrop-$APP_VERSION.zip" release/pDrop.zip --verify-tag --draft \
             --title "pDrop $APP_VERSION" --generate-notes

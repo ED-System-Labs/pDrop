@@ -1,6 +1,7 @@
 <div align="center">
 
-[![Download pDrop](https://img.shields.io/badge/Download-pDrop-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases/latest)
+[![Latest release notes](https://img.shields.io/badge/Latest-release-2867E8?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ED-System-Labs/pDrop/releases/latest)
+[![Download stable ZIP](https://img.shields.io/badge/Download-stable_ZIP-18774B?style=for-the-badge)](https://github.com/ED-System-Labs/pDrop/releases/latest/download/pDrop.zip)
 
 </div>
 
@@ -14,13 +15,15 @@ A lightweight Python desktop app for downloading videos and audio from links, wi
 
 Download the newest `pDrop-<version>.zip` from [Latest Release](https://github.com/ED-System-Labs/pDrop/releases/latest), extract it once, and then open `pDrop.exe`.
 
+The blue button opens the latest release notes. Starting with 0.4.0, the green button downloads the latest stable ZIP directly. For 0.3.0, use the [direct 0.3.0 ZIP download](https://github.com/ED-System-Labs/pDrop/releases/download/0.3.0/pDrop-0.3.0.zip).
+
 Windows is the initial release target and Windows is currently the only platform the packaged app has been tested on.
 
 ## Using pDrop
 
 1. Paste one or more links, one per line, or use **Paste**.
 2. Choose a destination with **Browse**.
-3. Select **Video**, **MP3**, or **Original Audio**.
+3. Choose the default format. For different or multiple outputs, open **Per-link formats…**, select one or more links, tick the outputs, and click **Apply to selected**. **Use main format** resets an override.
 4. Click **Download All**.
 5. Follow live title, progress, transfer size, speed, and ETA details in the **Downloads** area when available.
 
@@ -33,6 +36,7 @@ Duplicate links are removed automatically. pDrop remembers your destination, mod
 | **Video (best available)** | Downloads best video/audio streams and merges separate streams into MKV without re-encoding |
 | **Audio (MP3)** | Converts extracted audio to MP3 at a target 192 kbps |
 | **Audio (original format)** | Extracts audio without forcing MP3 |
+| **Caption transcript (TXT)** | Saves readable caption text without media or timestamps. Uses available manual or automatic captions (English preferred, otherwise another available language); does not transcribe speech when captions are missing. |
 | **Download playlists / multi-video pages** | Enables supported playlists and pages containing multiple videos |
 | **Existing files** | Choose whether to keep/skip an existing output, overwrite it, or save a new copy |
 
@@ -63,6 +67,8 @@ Duplicate links are removed automatically. pDrop remembers your destination, mod
 | **Enter / Double-click result** | Opens its downloaded file when available, otherwise its folder |
 
 Right-click the **Links** box for Paste/Copy/Cut/Clear actions. Right-click download results for file/folder opening, re-downloading, copying, selecting, removal, clearing, and file-deletion options.
+
+Each link/format pair has a separate result and history entry. If a format fails, the others continue. Retry, resume, and history downloads retain the requested format; Stop After Current finishes the current output.
 
 Downloads run sequentially in the background so the GUI stays responsive. Failed items do not stop the queue, and closing during a download can finish the current item before stopping and closing.
 

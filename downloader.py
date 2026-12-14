@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
+import html
+import re
+import subprocess
+from tempfile import TemporaryDirectory
 import importlib.util
 from pathlib import Path
 import shutil
@@ -14,6 +19,7 @@ MODES = {
     "video": "Video (best available)",
     "mp3": "Audio (MP3)",
     "audio": "Audio (original format)",
+    "txt": "Caption transcript (TXT)",
 }
 
 CONFLICTS = {
@@ -140,8 +146,8 @@ def make_ydl_options(
     postprocess: Callable,
     logger: object,
 ) -> dict:
-    suffix = {"video": "", "mp3": " - MP3", "audio": " - audio"}[options.mode]
-    copy_suffix = " - %(epoch)s" if options.conflict == "rename" else ""
+    suffix = {"video": "", "mp3": " - MP3", "audio": " - audio", "txt": " - transcript"}[options.mode]
+    copy_suffix = f" - {time.time_ns()}" if options.conflict == "rename" else ""
     parameters = {
         "paths": {"home": str(options.destination)},
         "outtmpl": {
@@ -183,7 +189,10 @@ def make_ydl_options(
             parameters["js_runtimes"] = {runtime_name: {"path": executable}}
             break
 
-    if options.mode == "video":
+    if options.mode == "txt":
+        parameters.update(skip_download=True, writesubtitles=True, writeautomaticsub=True,
+                          subtitlesformat="vtt/srt/best")
+    elif options.mode == "video":
         parameters.update(format="bv*+ba/b", merge_output_format="mkv")
     else:
         parameters["format"] = "ba/b"
@@ -253,6 +262,62 @@ def _collect_info_paths(info, candidates: set[str]) -> None:
             _collect_info_paths(item, candidates)
 
 
+def _caption_tracks(info):
+    if info.get("_type") in {"playlist", "multi_video"}:
+        for item in info.get("entries") or ():
+            if item:
+                yield from _caption_tracks(item)
+    else:
+        yield info.get("title", "Video"), info.get("requested_subtitles") or {}
+
+
+def _transcript_text(caption: Path) -> str:
+    # FFmpeg handles VTT, SRT, TTML and other supported text subtitle formats.
+    result = subprocess.run([find_tool("ffmpeg"), "-nostdin", "-v", "error", "-i", str(caption),
+                             "-f", "srt", "pipe:1"], capture_output=True, check=False,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode:
+        raise ValueError("Cannot convert this caption format to text.")
+    lines = []
+    for block in re.split(r"\n\s*\n", result.stdout.decode("utf-8-sig").replace("\r", "").strip()):
+        cue = block.splitlines()
+        if len(cue) < 3 or "-->" not in cue[1]:
+            continue
+        for raw in cue[2:]:
+            line = html.unescape(re.sub(r"<[^>]*>", "", raw)).strip()
+            if line and (not lines or line != lines[-1]):
+                lines.append(line)
+    if not lines:
+        raise ValueError("The captions contain no readable text.")
+    return "\n".join(lines) + "\n"
+
+
+def save_transcripts(info, staging: Path, options: DownloadOptions, paths: set):
+    missing = []
+    for title, tracks in _caption_tracks(info or {}):
+        count = 0
+        for track in tracks.values():
+            raw = track.get("filepath")
+            if not raw:
+                continue
+            caption = Path(raw).resolve()
+            if not caption.is_relative_to(staging.resolve()) or not caption.is_file():
+                continue
+            target = options.destination / caption.with_suffix(".txt").name
+            if options.conflict != "skip" or not target.is_file():
+                text = _transcript_text(caption)
+                # Staging is inside the destination so the final move is atomic.
+                ready = staging / "transcript.tmp"
+                ready.write_text(text, encoding="utf-8")
+                ready.replace(target)
+            paths.add(str(target))
+            count += 1
+        if not count:
+            missing.append(title)
+    if missing or not paths:
+        raise ValueError("No downloadable manual or automatic captions for: " + ", ".join(missing or ["this link"]))
+
+
 class DownloadQueue:
     """Download submitted URLs sequentially without blocking the GUI thread."""
 
@@ -268,9 +333,10 @@ class DownloadQueue:
         self.stop = stop or Event()
         self.factory = factory or _youtube_dl
 
-    def run(self, links: list[str]) -> list[DownloadResult]:
+    def run(self, jobs: list[tuple[str, str]]) -> list[DownloadResult]:
         results = []
-        for index, url in enumerate(links):
+        for index, (url, mode) in enumerate(jobs):
+            options = replace(self.options, mode=mode)
             if self.stop.is_set():
                 detail = "Not started because the queue was stopped."
                 self.emit(
@@ -404,14 +470,19 @@ class DownloadQueue:
                     errors.append(str(message))
 
             try:
-                parameters = make_ydl_options(
-                    self.options, progress, postprocess, Logger()
-                )
-                with self.factory(parameters, self.options.playlist) as ydl:
-                    info = ydl.extract_info(url, download=True)
-                    _collect_info_paths(info, output_paths)
-                    if isinstance(info, dict):
-                        last_title = str(info.get("title") or last_title)
+                is_text = mode == "txt"
+                with (TemporaryDirectory(dir=options.destination) if is_text else nullcontext()) as tmp:
+                    current = replace(options, destination=Path(tmp)) if is_text else options
+                    parameters = make_ydl_options(current, progress, postprocess, Logger())
+                    with self.factory(parameters, options.playlist) as ydl:
+                        info = ydl.extract_info(url, download=True)
+                        if is_text:
+                            output_paths.clear()
+                            save_transcripts(info, current.destination, options, output_paths)
+                        else:
+                            _collect_info_paths(info, output_paths)
+                        if isinstance(info, dict):
+                            last_title = str(info.get("title") or last_title)
                 if errors:
                     raise RuntimeError(errors[-1])
             except Exception as error:
@@ -433,14 +504,14 @@ class DownloadQueue:
                         index,
                         "Failed",
                         title=last_title,
-                        detail=detail,
+                        detail=detail, files=_normalize_output_paths(output_paths, options.destination),
                     )
                 )
                 results.append(
                     DownloadResult(
                         url,
                         "Failed",
-                        detail=detail,
+                        detail=detail, files=_normalize_output_paths(output_paths, options.destination),
                         title=last_title,
                     )
                 )

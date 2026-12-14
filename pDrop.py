@@ -211,9 +211,10 @@ class App(tk.Tk):
         self.closing = False
 
         self.results = []
-        self.links = []
+        self.jobs = []
+        self.link_formats = {}
         self.details: dict[str, str] = {}
-        self.row_urls: dict[str, str] = {}
+        self.row_jobs = {}
         self.row_destinations: dict[str, str] = {}
         self.row_files: dict[str, tuple[str, ...]] = {}
         self.row_history_ids: dict[str, str] = {}
@@ -222,7 +223,7 @@ class App(tk.Tk):
         self.batch_number = 0
         self.row_ids: dict[int, str] = {}
         self.active_history_ids: dict[int, str] = {}
-        self.stopped_urls: list[str] = []
+        self.stopped_jobs = []
 
         preferences = load_settings()
         self.history = load_history()
@@ -439,6 +440,9 @@ class App(tk.Tk):
         options.grid(row=1, column=1, columnspan=2, sticky="ew", pady=(12, 0))
         self.mode_picker = ttk.Combobox(options, textvariable=self.mode, values=list(MODES.values()), state="readonly", width=27)
         self.mode_picker.pack(side="left")
+        self.formats_button = ttk.Button(options, text="Per-link formats…", command=self._choose_formats, takefocus=False)
+        self.formats_button.pack(side="left", padx=(6, 0))
+
         self.playlist_check = ttk.Checkbutton(options, text="Download playlists / multi-video pages", variable=self.playlist)
         self.playlist_check.pack(side="left", padx=(14, 0))
 
@@ -590,6 +594,65 @@ class App(tk.Tk):
             self.destination.set(folder)
             self._save()
 
+    def _choose_formats(self):
+        try:
+            urls = parse_links(self.input.get("1.0", "end"))
+        except ValueError as error:
+            messagebox.showinfo("Per-link formats", str(error), parent=self)
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("Per-link formats")
+        dialog.transient(self)
+        self._prepare_dialog(dialog)
+        frame = ttk.Frame(dialog, padding=14)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Select links, choose their outputs, then apply. Other links keep the main format.").pack(anchor="w")
+        table = ttk.Treeview(frame, columns=("link", "outputs"), show="headings", height=min(8, len(urls)))
+        table.heading("link", text="Link")
+        table.heading("outputs", text="Outputs")
+        table.column("link", width=320)
+        table.column("outputs", width=260)
+        table.pack(fill="both", expand=True, pady=8)
+        choices = {url: self.link_formats[url] for url in urls if url in self.link_formats}
+        flags = {key: tk.BooleanVar(value=False) for key in MODES}
+        def label(url):
+            return ", ".join(MODES[key] for key in choices[url]) if url in choices else "Use main format"
+        for i, url in enumerate(urls):
+            table.insert("", "end", iid=str(i), values=(url, label(url)))
+        def select(_event=None):
+            selected = [choices.get(urls[int(i)], (self._mode_key(),)) for i in table.selection()]
+            for key, flag in flags.items():
+                flag.set(bool(selected) and all(key in group for group in selected))
+        def apply(reset=False):
+            keys = tuple(key for key, flag in flags.items() if flag.get())
+            if not reset and not keys:
+                messagebox.showinfo("Choose outputs", "Select at least one output.", parent=dialog)
+                return
+            for i in table.selection():
+                url = urls[int(i)]
+                if reset:
+                    choices.pop(url, None)
+                else:
+                    choices[url] = keys
+                table.set(i, "outputs", label(url))
+            self.link_formats = choices.copy()
+            select()
+        bar = ttk.Frame(frame)
+        bar.pack(anchor="w")
+        for key, flag in flags.items():
+            ttk.Checkbutton(bar, text=MODES[key], variable=flag).pack(side="left")
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x", pady=(8, 0))
+        for title, cmd in (("Select all", lambda: table.selection_set(table.get_children())),
+                           ("Use main format", lambda: apply(True)), ("Apply to selected", apply)):
+            ttk.Button(buttons, text=title, command=cmd).pack(side="left", padx=2)
+        ttk.Button(buttons, text="Done", command=dialog.destroy).pack(side="right")
+        table.bind("<<TreeviewSelect>>", select)
+        table.selection_set("0")
+        select()
+        self._center_dialog(dialog)
+        dialog.grab_set()
+
     def _mode_key(self):
         return next(key for key, value in MODES.items() if value == self.mode.get())
 
@@ -618,6 +681,7 @@ class App(tk.Tk):
     def _clear_links(self):
         if not self.busy:
             self.input.delete("1.0", "end")
+            self.link_formats.clear()
             self.input.focus_set()
 
     def _clear_results(self, update_message=True):
@@ -627,7 +691,7 @@ class App(tk.Tk):
             self.table.delete(row)
         self.results = []
         self.details.clear()
-        self.row_urls.clear()
+        self.row_jobs.clear()
         self.row_destinations.clear()
         self.row_files.clear()
         self.row_history_ids.clear()
@@ -650,7 +714,7 @@ class App(tk.Tk):
             if self.table.exists(iid):
                 self.table.delete(iid)
             self.details.pop(iid, None)
-            self.row_urls.pop(iid, None)
+            self.row_jobs.pop(iid, None)
             self.row_destinations.pop(iid, None)
             self.row_files.pop(iid, None)
             self.row_history_ids.pop(iid, None)
@@ -677,41 +741,27 @@ class App(tk.Tk):
             self._select()
         return "break" if _event is not None else None
 
-    def _status_urls(self, status: str) -> list[str]:
-        output = []
-        for iid in self.table.get_children():
-            values = self.table.item(iid, "values")
-            if len(values) >= 2 and values[1] == status:
-                url = self.row_urls.get(iid)
-                if url and url not in output:
-                    output.append(url)
-        return output
+    def _status_jobs(self, status):
+        return [self.row_jobs[iid] for iid in self.table.get_children()
+                if self.table.set(iid, "status") == status]
 
     def _download_selected(self):
-        if self.busy:
-            return
-        urls = []
-        for iid in self._selected_iids():
-            url = self.row_urls.get(iid)
-            if url and url not in urls:
-                urls.append(url)
-        if urls:
-            self._start(urls)
+        if not self.busy and self._selected_iids():
+            self._start([self.row_jobs[iid] for iid in self._selected_iids()])
 
     def _download_selected_event(self, _event=None):
         self._download_selected()
         return "break"
 
     def _retry(self):
-        failed = self._status_urls("Failed")
+        failed = self._status_jobs("Failed")
         if failed:
             self._start(failed)
 
     def _resume_remaining(self):
-        if self.busy or not self.stopped_urls:
+        if self.busy or not self.stopped_jobs:
             return
-        links = list(dict.fromkeys(self.stopped_urls))
-        self.stopped_urls = []
+        links = list(dict.fromkeys(self.stopped_jobs))
         self._start(links)
 
     def _update_result_controls(self):
@@ -726,8 +776,8 @@ class App(tk.Tk):
         self.delete_files_button.configure(state="normal" if can_delete else "disabled")
         can_open_file = idle and len(selection) == 1 and any(Path(path).is_file() for path in self.row_files.get(selection[0], ()))
         self.open_file_button.configure(state="normal" if can_open_file else "disabled")
-        self.retry.configure(state="normal" if idle and self._status_urls("Failed") else "disabled")
-        self.resume_remaining.configure(state="normal" if idle and self.stopped_urls else "disabled")
+        self.retry.configure(state="normal" if idle and self._status_jobs("Failed") else "disabled")
+        self.resume_remaining.configure(state="normal" if idle and self.stopped_jobs else "disabled")
 
     def _delete_selected_files(self):
         if self.busy:
@@ -789,7 +839,7 @@ class App(tk.Tk):
             self.clipboard_append(str(text))
 
     def _copy_selected_link(self):
-        self._copy_text("\n".join(self.row_urls.get(iid, "") for iid in self._selected_iids() if self.row_urls.get(iid)))
+        self._copy_text("\n".join(dict.fromkeys(self.row_jobs[iid][0] for iid in self._selected_iids())))
 
     def _copy_selected_detail(self):
         self._copy_text("\n\n".join(self.details.get(iid, "") for iid in self._selected_iids() if self.details.get(iid)))
@@ -865,11 +915,11 @@ class App(tk.Tk):
         self._trim_history()
         save_history(self.history, limit=self._history_limit_value())
 
-    def _history_add_attempts(self, links: list[str], destination: Path, mode: str) -> dict[int, str]:
+    def _history_add_attempts(self, jobs, destination: Path) -> dict[int, str]:
         ids = {}
         stamp = datetime.now().astimezone().isoformat(timespec="seconds")
         token = time.time_ns()
-        for index, url in enumerate(links):
+        for index, (url, mode) in enumerate(jobs):
             entry_id = f"{token}-{index}"
             ids[index] = entry_id
             self.history.append({
@@ -948,7 +998,7 @@ class App(tk.Tk):
                     continue
                 raw_date = str(entry.get("timestamp", ""))
                 display_date = raw_date.replace("T", " ")[:16]
-                table.insert("", "end", iid=entry_id, values=(display_date, entry.get("title") or entry.get("url", ""), entry.get("status", ""), entry.get("url", "")))
+                table.insert("", "end", iid=entry_id, values=(display_date, f"{MODES.get(entry.get('mode'), 'Video')}: {entry.get('title') or entry.get('url', '')}", entry.get("status", ""), entry.get("url", "")))
             update_buttons()
 
         def selected_entries():
@@ -961,7 +1011,7 @@ class App(tk.Tk):
         def redownload():
             if self.busy:
                 return
-            urls = list(dict.fromkeys(entry.get("url", "") for entry in selected_entries() if entry.get("url")))
+            urls = [(entry["url"], entry.get("mode", "video")) for entry in selected_entries() if entry.get("url")]
             if urls:
                 dialog.destroy()
                 self._start(urls)
@@ -1173,7 +1223,11 @@ class App(tk.Tk):
             return
         from_input = links is None
         try:
-            submitted = parse_links(self.input.get("1.0", "end")) if from_input else list(dict.fromkeys(links))
+            if from_input:
+                urls = parse_links(self.input.get("1.0", "end"))
+                submitted = [(url, mode) for url in urls for mode in self.link_formats.get(url, (self._mode_key(),))]
+            else:
+                submitted = list(dict.fromkeys(links))
             if not submitted:
                 raise ValueError("Choose at least one link to download.")
             destination = prepare_destination(Path(self.destination.get()))
@@ -1185,8 +1239,8 @@ class App(tk.Tk):
         self.active_destination = destination
         self._save()
         options = DownloadOptions(destination=destination, mode=self._mode_key(), playlist=self.playlist.get(), conflict=self._conflict_key())
-        self.links = list(submitted)
-        self.stopped_urls = [url for url in self.stopped_urls if url not in self.links]
+        self.jobs = list(submitted)
+        self.stopped_jobs = [url for url in self.stopped_jobs if url not in self.jobs]
         self.results = []
         self.finished = 0
         self.stop_event.clear()
@@ -1194,23 +1248,23 @@ class App(tk.Tk):
         if self.clear_results_on_start.get():
             self._clear_results(update_message=False)
         if from_input and self.clear_links_on_start.get():
-            self.input.delete("1.0", "end")
+            self._clear_links()
         self.batch_number += 1
         self.row_ids = {}
-        self.active_history_ids = self._history_add_attempts(self.links, destination, options.mode)
-        for index, url in enumerate(self.links):
+        self.active_history_ids = self._history_add_attempts(self.jobs, destination)
+        for index, (url, mode) in enumerate(self.jobs):
             iid = f"{self.batch_number}:{index}"
             self.row_ids[index] = iid
-            self.row_urls[iid] = url
+            self.row_jobs[iid] = (url, mode)
             self.row_destinations[iid] = str(destination)
             self.row_files[iid] = ()
             self.row_history_ids[iid] = self.active_history_ids[index]
-            self.table.insert("", "end", iid=iid, values=(url, "Queued", "—"), tags=("Queued",))
-        self.progress.configure(value=0, maximum=max(1, len(self.links)))
-        self.summary.set(f"0 of {len(self.links)} links finished")
+            self.table.insert("", "end", iid=iid, values=(f"{MODES[mode]}: {url}", "Queued", "—"), tags=("Queued",))
+        self.progress.configure(value=0, maximum=max(1, len(self.jobs)))
+        self.summary.set(f"0 of {len(self.jobs)} outputs finished")
         self.detail.set("Connecting…")
         self._set_busy(True)
-        threading.Thread(target=self._work, args=(list(self.links), options), daemon=True).start()
+        threading.Thread(target=self._work, args=(list(self.jobs), options), daemon=True).start()
 
     def _work(self, links, options):
         try:
@@ -1222,7 +1276,7 @@ class App(tk.Tk):
     def _set_busy(self, busy):
         self.busy = busy
         state = "disabled" if busy else "normal"
-        for widget in (self.download, self.browse, self.folder_entry, self.playlist_check, self.clear_links_button, self.paste_button):
+        for widget in (self.download, self.browse, self.folder_entry, self.playlist_check, self.clear_links_button, self.paste_button, self.formats_button):
             widget.configure(state=state)
         self.input.configure(state=state)
         self.mode_picker.configure(state="disabled" if busy else "readonly")
@@ -1230,7 +1284,7 @@ class App(tk.Tk):
         self._update_result_controls()
 
     def _queue_has_next(self):
-        return self.busy and (len(self.links) - self.finished) > 1
+        return self.busy and (len(self.jobs) - self.finished) > 1
 
     def _update_stop_button(self):
         if not hasattr(self, "stop"):
@@ -1266,8 +1320,8 @@ class App(tk.Tk):
                 completed = sum(r.status == "Completed" for r in self.results)
                 failed = sum(r.status == "Failed" for r in self.results)
                 stopped = sum(r.status == "Stopped" for r in self.results)
-                newly_stopped = [r.url for r in self.results if r.status == "Stopped"]
-                self.stopped_urls = list(dict.fromkeys(self.stopped_urls + newly_stopped))
+                newly_stopped = [job for job, r in zip(self.jobs, self.results) if r.status == "Stopped"]
+                self.stopped_jobs = list(dict.fromkeys(self.stopped_jobs + newly_stopped))
                 self.summary.set(f"Finished · {completed} completed · {failed} failed · {stopped} stopped")
                 self.stop_event.clear()
                 self.stop_committed = False
@@ -1299,13 +1353,13 @@ class App(tk.Tk):
             return
         title, _, _ = self.table.item(iid, "values")
         percent = f"{event.percent:.0f}%" if event.percent is not None else "—"
-        self.table.item(iid, values=(event.title or title, event.status, percent), tags=(event.status,))
+        self.table.item(iid, values=(f"{MODES[self.row_jobs[iid][1]]}: {event.title}" if event.title else title, event.status, percent), tags=(event.status,))
         if event.status in {"Completed", "Failed", "Stopped"}:
             if event.status == "Stopped":
                 self.stop_committed = True
             self.finished += 1
             self.progress.configure(value=self.finished)
-            self.summary.set(f"{self.finished} of {len(self.links)} links finished")
+            self.summary.set(f"{self.finished} of {len(self.jobs)} outputs finished")
             self._update_stop_button()
         self._update_result_controls()
 
