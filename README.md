@@ -26,7 +26,7 @@ The Windows release is a portable single executable: no installation, separate r
 
 ## Experimental 0.5.0 branch
 
-This branch builds on 0.4.0 and is not a published release. New experimental features include searchable download results and history, TXT link import/export, optional history recording, maximum video resolution, MP3 bitrate, MP4 preference, and caption-language settings. Settings are grouped into tabs. Existing output preferences and history files remain compatible.
+This branch builds on 0.4.0 and is not a published release. New experimental features include searchable download results and history, TXT link import/export, optional history recording, maximum video resolution, MP3 bitrate, MP4 preference, and caption-language settings. Settings are grouped into theme-aware tabs. The main workspace uses a compact side-by-side link and output area, with an expanding results table and separate search and action rows. Existing output preferences and history files remain compatible.
 
 - Result filters only change what is visible. **Clear Results** clears all session rows, and **Retry Failed** includes hidden failed rows.
 - History export writes selected links, or the visible search results when nothing is selected, to a text file. URLs may contain private information.
