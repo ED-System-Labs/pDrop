@@ -97,7 +97,6 @@ jobs:
         run: |
           cd release
           zip -9 "pDrop-$APP_VERSION.zip" pDrop.exe
-          cp "pDrop-$APP_VERSION.zip" pDrop.zip
 
       - name: Create a new draft release
         env:
@@ -110,5 +109,5 @@ jobs:
             echo 'A release already exists for this tag; it will not be changed.' >&2
             exit 1
           fi
-          gh release create "$RELEASE_TAG" "release/pDrop-$APP_VERSION.zip" release/pDrop.zip --verify-tag --draft \
+          gh release create "$RELEASE_TAG" "release/pDrop-$APP_VERSION.zip" --verify-tag --draft \
             --title "pDrop $APP_VERSION" --generate-notes
