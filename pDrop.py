@@ -310,6 +310,7 @@ class App(tk.Tk):
         self._configure_styles()
         self._build_ui()
         self._refresh_native_colors()
+        self._fit_minimum_height()
 
         self.protocol("WM_DELETE_WINDOW", self._close)
         self.bind("<Control-Return>", self._enter_download)
@@ -614,10 +615,17 @@ class App(tk.Tk):
         self.table.tag_configure("Warning", foreground=p["warning"], background=p["warning_bg"])
         self.table.tag_configure("Deleted", foreground=p["danger"], background=p["danger_bg"])
 
+    def _fit_minimum_height(self):
+        # Font metrics and theme padding vary with the Windows display scale.
+        # Keep enough room for the full workspace, including the results table.
+        self.update_idletasks()
+        self.minsize(820, max(640, self.winfo_reqheight()))
+
     def _apply_appearance(self):
         self._configure_styles()
         self._refresh_native_colors()
         self._update_stop_button()
+        self._fit_minimum_height()
 
     def _newline(self, _event):
         if not self.busy:
