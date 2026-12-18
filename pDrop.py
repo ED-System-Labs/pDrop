@@ -474,9 +474,9 @@ class App(tk.Tk):
         options = ttk.Frame(controls_card, style="Card.TFrame")
         options.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0))
         self.mode_picker = ttk.Combobox(options, textvariable=self.mode, values=list(MODES.values()), state="readonly", width=18)
+        self.formats_button = ttk.Button(options, text="Per-link…", command=self._choose_formats, style="Toolbar.TButton", width=10)
+        self.formats_button.pack(side="right", padx=(4, 0))
         self.mode_picker.pack(side="left", fill="x", expand=True)
-        self.formats_button = ttk.Button(options, text="Per-link…", command=self._choose_formats, style="Toolbar.TButton")
-        self.formats_button.pack(side="left", padx=(4, 0))
 
         self.playlist_check = ttk.Checkbutton(controls_card, text="Playlists / multi-video pages", variable=self.playlist)
         self.playlist_check.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
@@ -1339,11 +1339,11 @@ class App(tk.Tk):
                 if not latest:
                     raise ValueError("No release tag returned.")
                 if _version_tuple(latest) > _version_tuple(__version__):
-                    message = f"Current: {__version__} · Latest: {latest} · Update available"
+                    message = f"Current: {__version__} · Latest stable: {latest} · Update available"
                 else:
-                    message = f"Current: {__version__} · Latest: {latest} · Up to date"
+                    message = f"Current: {__version__} · Latest stable: {latest} · Up to date"
             except Exception:
-                message = f"Current: {__version__} · Could not query GitHub automatically; open Releases to check manually."
+                message = f"Current: {__version__} · Could not query GitHub automatically; use Latest Release to check manually."
             self.after(0, lambda: status_var.set(message))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1361,7 +1361,7 @@ class App(tk.Tk):
         ttk.Label(card, text="pDrop", style="CardTitle.TLabel", font=("Segoe UI", 18, "bold")).pack(anchor="w")
         ttk.Label(card, text=f"Version {__version__}", style="Muted.TLabel").pack(anchor="w", pady=(2, 10))
         ttk.Label(card, text="A lightweight desktop GUI for downloading video and audio with yt-dlp.", style="Card.TLabel", wraplength=500).pack(anchor="w")
-        update_status = tk.StringVar(value=f"Current: {__version__} · Latest: not checked")
+        update_status = tk.StringVar(value=f"Current: {__version__} · Latest stable: not checked")
         ttk.Label(card, textvariable=update_status, style="Muted.TLabel", wraplength=500).pack(anchor="w", pady=(10, 0))
         diagnostics = self._diagnostics_text()
         diagnostics_box = tk.Text(card, height=7, width=68, wrap="none", font=("Consolas", 8), relief="flat", padx=8, pady=7)
@@ -1372,10 +1372,10 @@ class App(tk.Tk):
         actions = ttk.Frame(card, style="Card.TFrame")
         actions.pack(fill="x", pady=(14, 0))
         ttk.Button(actions, text="Check for Updates", style="Primary.TButton", command=lambda: self._check_updates(update_status), takefocus=False).pack(side="left")
-        ttk.Button(actions, text="Open Releases", command=lambda: webbrowser.open(RELEASES_URL), takefocus=False).pack(side="left", padx=(8, 0))
+        ttk.Button(actions, text="Latest Release", command=lambda: webbrowser.open(RELEASES_URL), takefocus=False).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="Copy Diagnostics", command=lambda: self._copy_text(diagnostics), takefocus=False).pack(side="left", padx=(8, 0))
         ttk.Button(actions, text="GitHub", command=lambda: webbrowser.open(REPOSITORY_URL), takefocus=False).pack(side="left", padx=(8, 0))
-        ttk.Button(actions, text="Close", command=dialog.destroy, takefocus=False).pack(side="right")
+        ttk.Button(actions, text="Close", command=dialog.destroy, takefocus=False).pack(side="left", padx=(8, 0))
         self._center_dialog(dialog)
         dialog.grab_set()
 
