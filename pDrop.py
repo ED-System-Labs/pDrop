@@ -472,7 +472,7 @@ class App(tk.Tk):
         self.browse.grid(row=1, column=1, padx=(5, 0), pady=(4, 0))
         format_header = ttk.Frame(controls_card, style="Card.TFrame")
         format_header.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(7, 0))
-        self.formats_button = ttk.Button(format_header, text="Per-link formats…", command=self._choose_formats, style="Toolbar.TButton", width=0)
+        self.formats_button = ttk.Button(format_header, text="Custom Formats", command=self._choose_formats, style="Toolbar.TButton", width=0)
         self.formats_button.pack(side="right", padx=(4, 0))
         ttk.Label(format_header, text="Format", style="Card.TLabel").pack(side="left")
         self.mode_picker = ttk.Combobox(controls_card, textvariable=self.mode, values=list(MODES.values()), state="readonly", width=18)
@@ -692,10 +692,10 @@ class App(tk.Tk):
         try:
             urls = parse_links(self.input.get("1.0", "end"))
         except ValueError as error:
-            messagebox.showinfo("Per-link formats", str(error), parent=self)
+            messagebox.showinfo("Custom Formats per Link", str(error), parent=self)
             return
         dialog = tk.Toplevel(self)
-        dialog.title("Per-link formats")
+        dialog.title("Custom Formats per Link")
         dialog.transient(self)
         self._prepare_dialog(dialog)
         frame = ttk.Frame(dialog, padding=14)
