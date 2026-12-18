@@ -26,7 +26,7 @@ The Windows release is a portable single executable: no installation, separate r
 
 ## Experimental 0.5.0 branch
 
-This branch builds on 0.4.0 and is not a published release. New experimental features include searchable download results and history, TXT link import/export, optional history recording, maximum video resolution, MP3 bitrate, MP4 preference, and caption-language settings. Settings are grouped into theme-aware tabs. The main workspace uses a compact side-by-side link and output area, with an expanding results table and separate search and action rows. Existing output preferences and history files remain compatible.
+This branch builds on 0.4.0 and is not a published release. New experimental features include searchable download results and history, TXT link import/export, optional history recording, maximum video resolution, MP3 bitrate, MP4 preference, and caption-language settings. Settings are grouped into theme-aware tabs. The main workspace uses a compact side-by-side link and output area, with an expanding results table and separate search and action rows. Open **Help** for a complete offline user guide with illustrated interface references and topic navigation. Existing output preferences and history files remain compatible.
 
 - Result filters only change what is visible. **Clear Results** clears all session rows, and **Retry Failed** includes hidden failed rows.
 - History export writes selected links, or the visible search results when nothing is selected, to a text file. URLs may contain private information.
@@ -38,7 +38,7 @@ This branch builds on 0.4.0 and is not a published release. New experimental fea
 
 1. Paste one or more links, one per line, or use **Paste**.
 2. Choose a destination with **Browse**.
-3. Choose the default format. For different or multiple outputs, open **Per-link formats…**, select one or more links, tick the outputs, and click **Apply to selected**. **Use main format** resets an override.
+3. Choose the default format. For different or multiple outputs, open **Custom Formats**, select one or more links, tick the outputs, and click **Apply to selected**. **Use main format** resets an override.
 4. Click **Download All**.
 5. Follow live title, progress, transfer size, speed, and ETA details in the **Downloads** area when available.
 
@@ -126,7 +126,7 @@ The current window size is remembered automatically. Settings also includes opti
 The **About** dialog shows the current pDrop version and provides:
 
 - **Check for Updates** — compares the installed version with GitHub's latest published release
-- **Open Releases** — opens the latest GitHub release page for manual download
+- **Latest Release** — opens the latest GitHub release page for manual download
 - **Copy Diagnostics** — copies pDrop, Python, yt-dlp, JavaScript runtime, FFmpeg, and FFprobe information for troubleshooting
 - **GitHub** — opens the project repository
 
@@ -147,6 +147,7 @@ New or unsigned Windows executables may show a Microsoft Defender SmartScreen wa
 | File | Purpose |
 |---|---|
 | `pDrop.py` | Tkinter GUI, desktop entry point, themes, dialogs, queue controls, history UI, and worker event handling |
+| `help_guide.py` | Read-only offline user guide, topic navigation, and theme-aware interface illustrations |
 | `downloader.py` | Reusable yt-dlp download queue, progress reporting, and output handling independent of the GUI |
 | `settings.py` | Persistent preferences and download-history storage |
 | `version.py` | Single app/release/version-metadata source |

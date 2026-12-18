@@ -28,6 +28,7 @@ from downloader import (
     parse_links,
     prepare_destination,
 )
+from help_guide import HelpGuide
 from settings import load_history, load_settings, save_history, save_settings
 from version import __version__
 
@@ -412,7 +413,6 @@ class App(tk.Tk):
         self.header = tk.Frame(self, bg=p["header"], padx=20, pady=9)
         self.header.pack(fill="x")
         header_left = tk.Frame(self.header, bg=p["header"])
-        header_left.pack(side="left")
         self.header_title = tk.Label(header_left, text="pDrop", bg=p["header"], fg=p["header_text"], font=("Segoe UI", 23, "bold"))
         self.header_title.pack(anchor="w")
         self.header_subtitle = tk.Label(header_left, text="Drop links. Download video, audio and transcripts.", bg=p["header"], fg=p["header_muted"], font=("Segoe UI", 10))
@@ -423,10 +423,13 @@ class App(tk.Tk):
         self.settings_button.pack(side="right")
         self.about_button = ttk.Button(header_right, text="About", style="Header.TButton", command=self._open_about, takefocus=False)
         self.about_button.pack(side="right", padx=(0, 2))
+        self.help_button = ttk.Button(header_right, text="Help", style="Header.TButton", command=self._open_help, takefocus=False)
+        self.help_button.pack(side="right", padx=(0, 2))
         self.history_button = ttk.Button(header_right, text="History", style="Header.TButton", command=self._open_history, takefocus=False)
         self.history_button.pack(side="right", padx=(0, 2))
         self.version_label = tk.Label(header_right, text=f"v{__version__}", bg=p["header"], fg=p["header_muted"], font=("Segoe UI", 9))
         self.version_label.pack(side="right", padx=(0, 8), pady=(6, 0))
+        header_left.pack(side="left", fill="x", expand=True)
 
         body = ttk.Frame(self, padding=(16, 12))
         body.pack(fill="both", expand=True)
@@ -624,6 +627,10 @@ class App(tk.Tk):
     def _apply_appearance(self):
         self._configure_styles()
         self._refresh_native_colors()
+        guide = getattr(self, "help_guide", None)
+        if guide is not None and guide.winfo_exists():
+            self._prepare_dialog(guide.master)
+            guide.apply_palette(self.palette)
         self._update_stop_button()
         self._fit_minimum_height()
 
@@ -1207,6 +1214,22 @@ class App(tk.Tk):
     def _prepare_dialog(self, dialog):
         dialog.configure(bg=self.palette["bg"])
         _set_window_icon(dialog)
+
+    def _open_help(self):
+        guide = getattr(self, "help_guide", None)
+        if guide is not None and guide.winfo_exists():
+            guide.master.lift()
+            guide.text.focus_set()
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("pDrop Help")
+        dialog.transient(self)
+        dialog.geometry("850x650")
+        dialog.minsize(620, 420)
+        self._prepare_dialog(dialog)
+        self.help_guide = HelpGuide(dialog, self.palette)
+        self.help_guide.pack(fill="both", expand=True)
+        self._center_dialog(dialog)
 
     def _open_settings(self):
         dialog = tk.Toplevel(self)
