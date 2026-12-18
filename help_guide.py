@@ -73,6 +73,10 @@ TOPICS = (
         ("Cannot save or open a file", "Verify the destination exists, you have permission to write to it, and there is sufficient free disk space. A completed file may have been moved or deleted outside pDrop. If an existing file was skipped, check Settings > Downloads."),
         ("Need a newer build?", "The portable EXE does not update itself. Use Latest Release to get the latest stable ZIP, extract and run the new executable. If Windows shows a SmartScreen warning, confirm the source and trustworthiness before deciding whether to run the unsigned application."),
     )),
+    ("Interactive tutorial", None, (
+        ("Practice safely", "Select Interactive Tutorial at the top of Help to open a guided version of the download workspace. Follow the highlighted controls to paste a fictional link, choose a folder and formats, simulate queue progress, stop and resume, and open a pretend result."),
+        ("Previous / Next / Pause / End Tutorial", "Previous and Next revisit or skip example steps. Pause temporarily freezes the practice session and any simulated progress; Resume continues it. End Tutorial or the window's close button exits at any time. This practice session never downloads, creates or deletes files, reads your clipboard, saves history, or changes real settings."),
+    )),
     ("Keyboard shortcuts", None, (
         ("Links box", "Ctrl+V pastes, Ctrl+C copies, Ctrl+X cuts, and Ctrl+A selects the link text. Shift+Enter inserts a new line. Enter starts downloads; Ctrl+Enter is also available in the main workspace."),
         ("Downloads table", "Ctrl+A selects visible results, Ctrl+R re-downloads selected rows, Delete removes selected result rows (not the files), and Enter or double-click opens the selected file or folder."),
@@ -165,7 +169,8 @@ def draw_diagram(canvas, kind, palette, width):
     if kind == "workspace":
         rect(10, 8, 620, 35, p["header"])
         label(20, 25, "pDrop", 19, p["header_text"], True)
-        label(337, 25, "History     Help     About     Settings", 12, p["header_text"])
+        label(90, 28, f"v{__version__}", 10, p["header_muted"])
+        label(358, 25, "History  Settings   |   Help  About", 12, p["header_text"])
         links_area(41)
         action_row(198)
         label(20, 235, "Illustration: enter links, choose an output, then Download All.", 11, p["muted"])
@@ -247,7 +252,7 @@ def draw_diagram(canvas, kind, palette, width):
 class HelpGuide(ttk.Frame):
     """Scrollable, non-interactive reference; never runs downloads or file actions."""
 
-    def __init__(self, parent, palette):
+    def __init__(self, parent, palette, open_tutorial):
         super().__init__(parent, padding=15)
         self.palette = dict(palette)
         self.diagrams = []
@@ -256,7 +261,9 @@ class HelpGuide(ttk.Frame):
         header = ttk.Frame(self)
         header.pack(fill="x", pady=(0, 9))
         ttk.Label(header, text="pDrop User Guide", font=("Segoe UI", 18, "bold")).pack(side="left")
-        ttk.Button(header, text="Close", command=parent.destroy).pack(side="right")
+        ttk.Button(header, text="Close", command=parent.destroy, width=0).pack(side="right")
+        self.tutorial_button = ttk.Button(header, text="Interactive Tutorial", command=open_tutorial, style="Primary.TButton", width=0)
+        self.tutorial_button.pack(side="right", padx=(0, 8))
         ttk.Label(self, text="Read from the beginning or jump directly to a topic.").pack(anchor="w")
 
         navigation = ttk.Frame(self)

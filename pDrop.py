@@ -29,6 +29,7 @@ from downloader import (
     prepare_destination,
 )
 from help_guide import HelpGuide
+from tutorial import PracticeTutorial
 from settings import load_history, load_settings, save_history, save_settings
 from version import __version__
 
@@ -413,22 +414,26 @@ class App(tk.Tk):
         self.header = tk.Frame(self, bg=p["header"], padx=20, pady=9)
         self.header.pack(fill="x")
         header_left = tk.Frame(self.header, bg=p["header"])
-        self.header_title = tk.Label(header_left, text="pDrop", bg=p["header"], fg=p["header_text"], font=("Segoe UI", 23, "bold"))
-        self.header_title.pack(anchor="w")
+        title_row = tk.Frame(header_left, bg=p["header"])
+        title_row.pack(anchor="w")
+        self.header_title = tk.Label(title_row, text="pDrop", bg=p["header"], fg=p["header_text"], font=("Segoe UI", 23, "bold"))
+        self.header_title.pack(side="left")
+        self.version_label = tk.Label(title_row, text=f"v{__version__}", bg=p["header"], fg=p["header_muted"], font=("Segoe UI", 9))
+        self.version_label.pack(side="left", anchor="s", padx=(7, 0), pady=(0, 5))
         self.header_subtitle = tk.Label(header_left, text="Drop links. Download video, audio and transcripts.", bg=p["header"], fg=p["header_muted"], font=("Segoe UI", 10))
         self.header_subtitle.pack(anchor="w", pady=(1, 0))
-        header_right = tk.Frame(self.header, bg=p["header"])
-        header_right.pack(side="right", anchor="n")
-        self.settings_button = ttk.Button(header_right, text="Settings", style="Header.TButton", command=self._open_settings, takefocus=False)
-        self.settings_button.pack(side="right")
-        self.about_button = ttk.Button(header_right, text="About", style="Header.TButton", command=self._open_about, takefocus=False)
-        self.about_button.pack(side="right", padx=(0, 2))
-        self.help_button = ttk.Button(header_right, text="Help", style="Header.TButton", command=self._open_help, takefocus=False)
-        self.help_button.pack(side="right", padx=(0, 2))
-        self.history_button = ttk.Button(header_right, text="History", style="Header.TButton", command=self._open_history, takefocus=False)
-        self.history_button.pack(side="right", padx=(0, 2))
-        self.version_label = tk.Label(header_right, text=f"v{__version__}", bg=p["header"], fg=p["header_muted"], font=("Segoe UI", 9))
-        self.version_label.pack(side="right", padx=(0, 8), pady=(6, 0))
+        self.header_right = tk.Frame(self.header, bg=p["header"])
+        self.header_right.pack(side="right", anchor="n", pady=(4, 0))
+        self.history_button = ttk.Button(self.header_right, text="History", style="Header.TButton", command=self._open_history, takefocus=False, width=0)
+        self.history_button.pack(side="left", padx=(0, 2))
+        self.settings_button = ttk.Button(self.header_right, text="Settings", style="Header.TButton", command=self._open_settings, takefocus=False, width=0)
+        self.settings_button.pack(side="left")
+        self.header_divider = tk.Frame(self.header_right, bg=p["border"], width=1, height=17)
+        self.header_divider.pack(side="left", padx=7)
+        self.help_button = ttk.Button(self.header_right, text="Help", style="Header.TButton", command=self._open_help, takefocus=False, width=0)
+        self.help_button.pack(side="left", padx=(0, 2))
+        self.about_button = ttk.Button(self.header_right, text="About", style="Header.TButton", command=self._open_about, takefocus=False, width=0)
+        self.about_button.pack(side="left")
         header_left.pack(side="left", fill="x", expand=True)
 
         body = ttk.Frame(self, padding=(16, 12))
@@ -597,8 +602,9 @@ class App(tk.Tk):
     def _refresh_native_colors(self):
         p = self.palette
         self.configure(background=p["bg"])
-        for widget in (self.header, self.header_title.master, self.version_label.master):
+        for widget in (self.header, self.header_title.master, self.header_subtitle.master, self.header_right):
             widget.configure(bg=p["header"])
+        self.header_divider.configure(bg=p["border"])
         self.header_title.configure(bg=p["header"], fg=p["header_text"])
         self.header_subtitle.configure(bg=p["header"], fg=p["header_muted"])
         self.version_label.configure(bg=p["header"], fg=p["header_muted"])
@@ -1227,9 +1233,27 @@ class App(tk.Tk):
         dialog.geometry("850x650")
         dialog.minsize(620, 420)
         self._prepare_dialog(dialog)
-        self.help_guide = HelpGuide(dialog, self.palette)
+        self.help_guide = HelpGuide(dialog, self.palette, self._open_tutorial)
         self.help_guide.pack(fill="both", expand=True)
         self._center_dialog(dialog)
+
+    def _open_tutorial(self):
+        tutorial = getattr(self, "tutorial", None)
+        if tutorial is not None and tutorial.winfo_exists():
+            tutorial.master.lift()
+            return
+        parent = self.help_guide.master
+        dialog = tk.Toplevel(parent)
+        dialog.title("pDrop Interactive Tutorial")
+        dialog.transient(parent)
+        self._prepare_dialog(dialog)
+        self.tutorial = PracticeTutorial(dialog, self.palette)
+        self.tutorial.pack(fill="both", expand=True)
+        dialog.update_idletasks()
+        dialog.minsize(max(760, dialog.winfo_reqwidth()), max(560, dialog.winfo_reqheight()))
+        dialog.geometry(f"{max(900, dialog.winfo_reqwidth())}x{max(640, dialog.winfo_reqheight())}")
+        self._center_dialog(dialog)
+        dialog.grab_set()
 
     def _open_settings(self):
         dialog = tk.Toplevel(self)

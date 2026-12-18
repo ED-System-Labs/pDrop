@@ -53,5 +53,12 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue(app.detail_label.winfo_ismapped())
                 self.assertLessEqual(app.detail_label.winfo_rooty() + app.detail_label.winfo_height(),
                                      app.winfo_rooty() + app.winfo_height() + 2)
+                self.assertEqual(app.version_label.master, app.header_title.master)
+                navigation = (app.history_button, app.settings_button, app.header_divider,
+                              app.help_button, app.about_button)
+                positions = [widget.winfo_rootx() for widget in navigation]
+                self.assertEqual(positions, sorted(positions))
+                for button in (app.history_button, app.settings_button, app.help_button, app.about_button):
+                    self.assertGreaterEqual(button.winfo_width(), button.winfo_reqwidth())
                 self.assertEqual(app.style.lookup("TNotebook", "background"), app.palette["bg"])
                 self.assertEqual(app.style.lookup("TNotebook.Tab", "background", ("selected",)), app.palette["card"])

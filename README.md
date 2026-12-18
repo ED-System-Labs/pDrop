@@ -26,7 +26,7 @@ The Windows release is a portable single executable: no installation, separate r
 
 ## Experimental 0.5.0 branch
 
-This branch builds on 0.4.0 and is not a published release. New experimental features include searchable download results and history, TXT link import/export, optional history recording, maximum video resolution, MP3 bitrate, MP4 preference, and caption-language settings. Settings are grouped into theme-aware tabs. The main workspace uses a compact side-by-side link and output area, with an expanding results table and separate search and action rows. Open **Help** for a complete offline user guide with illustrated interface references and topic navigation. Existing output preferences and history files remain compatible.
+This branch builds on 0.4.0 and is not a published release. New experimental features include searchable download results and history, TXT link import/export, optional history recording, maximum video resolution, MP3 bitrate, MP4 preference, and caption-language settings. Settings are grouped into theme-aware tabs. The main workspace uses a compact side-by-side link and output area, with an expanding results table and separate search and action rows. Open **Help** for a complete offline user guide with illustrated interface references and topic navigation, plus an interactive tutorial that practices the core download workflow with fictional data and simulated progress. The tutorial never accesses the network or changes real files, settings, history, or clipboard contents. Existing output preferences and history files remain compatible.
 
 - Result filters only change what is visible. **Clear Results** clears all session rows, and **Retry Failed** includes hidden failed rows.
 - History export writes selected links, or the visible search results when nothing is selected, to a text file. URLs may contain private information.
@@ -148,6 +148,7 @@ New or unsigned Windows executables may show a Microsoft Defender SmartScreen wa
 |---|---|
 | `pDrop.py` | Tkinter GUI, desktop entry point, themes, dialogs, queue controls, history UI, and worker event handling |
 | `help_guide.py` | Read-only offline user guide, topic navigation, and theme-aware interface illustrations |
+| `tutorial.py` | Isolated interactive practice session with simulated downloads and guided controls |
 | `downloader.py` | Reusable yt-dlp download queue, progress reporting, and output handling independent of the GUI |
 | `settings.py` | Persistent preferences and download-history storage |
 | `version.py` | Single app/release/version-metadata source |
